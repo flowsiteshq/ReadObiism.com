@@ -10,6 +10,16 @@ import { bulkLocalEnabled, createBulkLocal, ensureBulkLocal, startBulkPaystackTe
 import { ensurePasswordResetSchema, isRecoveryEmail, sendPasswordReset } from './password-reset.js';
 import { createPassword, generatePassword } from './passwords.js';
 
+const adminSchemaPromises = new WeakMap();
+async function ensureAdminSchema(env) {
+  let pending = adminSchemaPromises.get(env.OBI_DB);
+  if (!pending) {
+    pending = env.OBI_DB.exec(schema);
+    adminSchemaPromises.set(env.OBI_DB, pending);
+  }
+  try { await pending; } catch (error) { adminSchemaPromises.delete(env.OBI_DB); throw error; }
+}
+
 const cookieName = 'obi_admin_session';
 const ttlSeconds = 4 * 60 * 60;
 const schema = `CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, admin_email TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL);
@@ -28,7 +38,15 @@ const configured = (env) => typeof env.OBI_ADMIN_EMAIL === 'string' && /^\S+@\S+
 async function session(request, env) {
   const token = tokenFrom(request);
   if (!token || !configured(env)) return null;
-  const row = await env.OBI_DB.prepare('SELECT admin_email FROM admin_sessions WHERE token_hash=? AND expires_at>?').bind(await hashDeviceToken(token), new Date().toISOString()).first();
+  const lookup = () => env.OBI_DB.prepare('SELECT admin_email FROM admin_sessions WHERE token_hash=? AND expires_at>?').bind(tokenHash, new Date().toISOString()).first();
+  const tokenHash = await hashDeviceToken(token);
+  let row;
+  try { row = await lookup(); }
+  catch (error) {
+    if (!/no such table:\s*admin_sessions/i.test(String(error))) throw error;
+    await ensureAdminSchema(env);
+    row = await lookup();
+  }
   return row && same(await hashDeviceToken(row.admin_email), await hashDeviceToken(env.OBI_ADMIN_EMAIL.trim().toLowerCase())) ? row : null;
 }
 
@@ -39,7 +57,6 @@ export async function handleAdminAuth(request, env) {
     if (!bulkLocalEnabled(request, env)) return json({ error: 'Not found' }, 404);
     if (!['GET', 'POST'].includes(request.method)) return json({ error: 'Method not allowed.' }, 405);
     if (request.method === 'POST' && (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json'))) return json({ error: 'Request not allowed.' }, 403);
-    await env.OBI_DB.exec(schema);
     const admin = await session(request, env);
     if (!admin) return json({ error: 'Administrator sign-in required.' }, 401);
     if (request.method === 'POST') {
@@ -69,7 +86,6 @@ export async function handleAdminAuth(request, env) {
   }
   if (!['/api/admin/login', '/api/admin/session', '/api/admin/logout'].includes(path)) {
     if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
-    await env.OBI_DB.exec(schema);
     const sess = await session(request, env);
     if (!sess) return json({ error: 'Administrator sign-in required.' }, 401);
     // Basic audit log
@@ -168,17 +184,17 @@ export async function handleAdminAuth(request, env) {
   }
   if ((path === '/api/admin/login' || path === '/api/admin/logout') && (request.method !== 'POST' || !sameOrigin(request))) return json({ error: 'Request not allowed.' }, 403);
   if (path === '/api/admin/session' && request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
-  await env.OBI_DB.exec(schema);
   if (path === '/api/admin/session') {
     const admin = await session(request, env);
     return admin ? json({ authenticated: true, email: admin.admin_email }) : json({ authenticated: false }, 401);
   }
   if (path === '/api/admin/logout') {
     const token = tokenFrom(request);
-    if (token) await env.OBI_DB.prepare('DELETE FROM admin_sessions WHERE token_hash=?').bind(await hashDeviceToken(token)).run();
+    if (token) { await ensureAdminSchema(env); await env.OBI_DB.prepare('DELETE FROM admin_sessions WHERE token_hash=?').bind(await hashDeviceToken(token)).run(); }
     return json({ ok: true }, 200, { 'set-cookie': cookie('', 0) });
   }
   if (!(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'Request not allowed.' }, 415);
+  await ensureAdminSchema(env);
   // Fail closed if D1 rate limiting fails; unlike reader access this is privileged.
   const ip = request.headers.get('cf-connecting-ip') || 'unknown';
   const now = Math.floor(Date.now() / 1000), windowStart = now - (now % 900);
