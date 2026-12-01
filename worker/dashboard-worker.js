@@ -2008,7 +2008,13 @@ async function claimReader(request, env) {
   )
     .bind(sessionId)
     .first();
-  if (existing && existing.device_hash !== "UNBOUND" && !same(existing.device_hash, deviceHash))
+  // Restored purchases can only be claimed by their signed-in account owner.
+  if (existing?.device_hash === "UNBOUND_ACCOUNT") {
+    const owner = await accountFromRequest(request, env);
+    if (!owner) return reply({ error: "Sign in to your account to activate this edition." }, request, { status: 401 });
+    if (!(await transferOwner(env, sessionId, owner.email))) return reply({ error: "This edition belongs to another account." }, request, { status: 403 });
+  }
+  if (existing && !["UNBOUND", "UNBOUND_ACCOUNT"].includes(existing.device_hash) && !same(existing.device_hash, deviceHash))
     return reply({ error: "This edition is already active on another device." }, request, {
       status: 409,
     });
@@ -2018,11 +2024,11 @@ async function claimReader(request, env) {
     )
       .bind(sessionId, deviceHash, new Date().toISOString(), metadataJson)
       .run();
-  } else if (existing.device_hash === "UNBOUND") {
+  } else if (existing.device_hash === "UNBOUND" || existing.device_hash === "UNBOUND_ACCOUNT") {
     await env.OBI_DB.prepare(
-      "UPDATE reader_devices SET device_hash=?, claimed_at=?, metadata_json=? WHERE checkout_session_id=? AND device_hash='UNBOUND'",
+      "UPDATE reader_devices SET device_hash=?, claimed_at=?, metadata_json=? WHERE checkout_session_id=? AND device_hash=?",
     )
-      .bind(deviceHash, new Date().toISOString(), metadataJson, sessionId)
+      .bind(deviceHash, new Date().toISOString(), metadataJson, sessionId, existing.device_hash)
       .run();
   } else {
     await env.OBI_DB.prepare(
@@ -2394,7 +2400,7 @@ async function startDeviceTransfer(request, env) {
   )
     .bind(body.session_id)
     .first();
-  if (!device || device.device_hash === "UNBOUND")
+  if (!device || device.device_hash === "UNBOUND" || device.device_hash === "UNBOUND_ACCOUNT")
     return reply({ error: "This edition is ready to claim. Please retry the reader." }, request, {
       status: 409,
     });

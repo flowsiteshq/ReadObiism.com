@@ -183,3 +183,15 @@ test('pending transfer payment blocks a free move if the admin extends the perio
  const next=await worker.fetch(localReq('/api/reader/transfer/start',seeded.sessionToken,args),env),challenge=await next.json();assert.equal(challenge.paymentRequired,false);
  const confirm=await worker.fetch(localReq('/api/reader/transfer/confirm',seeded.sessionToken,{challenge_id:challenge.challengeId,code:challenge.testCode,device_token:args.device_token}),env);assert.equal(confirm.status,409);assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(seeded.oldDeviceToken));
 });
+test('restored edition can only be bound by its signed-in owner',async()=>{
+ const db=database(),env={OBI_DB:db},seeded=await seed(env),now=new Date().toISOString();
+ db.raw.prepare("UPDATE reader_devices SET device_hash='UNBOUND_ACCOUNT' WHERE checkout_session_id=?").run(seeded.sessionId);
+ const wrongToken='another-account-session-token';db.raw.prepare('INSERT INTO obi_accounts (id,email,password_hash,password_salt,email_verified,created_at,last_signed_in) VALUES (?,?,?,?,1,?,?)').run('acct_wrong','other@example.test','hash','salt',now,now);
+ db.raw.prepare('INSERT INTO obi_account_sessions (token_hash,account_id,created_at,expires_at) VALUES (?,?,?,?)').run(await hashDeviceToken(wrongToken),'acct_wrong',now,new Date(Date.now()+86400000).toISOString());
+ const data={session_id:seeded.sessionId,device_token:'owner-device-token-1234567890'};
+ const anonymous=await worker.fetch(localReq('/api/reader/claim','',data),env);assert.equal(anonymous.status,401);
+ const wrong=await worker.fetch(localReq('/api/reader/claim',wrongToken,data),env);assert.equal(wrong.status,403);
+ assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,'UNBOUND_ACCOUNT');
+ const owner=await worker.fetch(localReq('/api/reader/claim',seeded.sessionToken,data),env);assert.equal(owner.status,200,await owner.clone().text());
+ assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(data.device_token));
+});
