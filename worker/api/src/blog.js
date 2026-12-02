@@ -1,3 +1,4 @@
+import { markJournalForNewsletter } from './newsletters.js';
 import { isHtmlArticle, sanitizeArticleHtml } from './blog-html.js';
 const json=(body,status=200)=>new Response(JSON.stringify(body),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -41,6 +42,8 @@ export async function adminBlog(request,env){
   if(!published||published>now)published=now;
  }
  const storedStatus=status==='scheduled'?'published':status;
+ // Register only new or not-yet-published stories; editing an existing live story never emails readers again.
+ if(storedStatus==='published' && !(old?.published_at && old.published_at<=now)) await markJournalForNewsletter(env,postId,now);
  try{await db.prepare('INSERT INTO blog_posts (id,slug,title,excerpt,body,image_url,author,status,created_at,updated_at,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,excerpt=excluded.excerpt,body=excluded.body,image_url=excluded.image_url,author=excluded.author,status=excluded.status,updated_at=excluded.updated_at,published_at=excluded.published_at').bind(postId,slug,title,excerpt,body,image,author,storedStatus,now,now,published).run()}catch(e){if(String(e).includes('UNIQUE'))return json({error:'That URL is already in use.'},409);throw e}
  return json({ok:true,id:postId,slug,status,published_at:published});
 }

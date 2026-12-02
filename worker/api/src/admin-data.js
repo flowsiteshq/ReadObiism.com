@@ -39,7 +39,7 @@ export async function adminData(request, env) {
       (SELECT COUNT(*) FROM obi_accounts) AS readers,
       (SELECT COUNT(*) FROM purchases) AS purchases,
       (SELECT COUNT(*) FROM purchases WHERE status='active' AND (expires_at IS NULL OR expires_at > ?)) AS active_editions,
-      (SELECT COUNT(*) FROM reader_devices WHERE device_hash!='UNBOUND') AS devices,
+      (SELECT COUNT(*) FROM reader_devices WHERE device_hash NOT IN ('UNBOUND','UNBOUND_ACCOUNT')) AS devices,
       (SELECT COUNT(*) FROM gift_orders) AS gifts,
       (SELECT COUNT(*) FROM book_sections) AS sections,
       (SELECT COUNT(*) FROM device_transfer_audit) AS transfers`).bind(new Date().toISOString()).first();
@@ -68,7 +68,9 @@ export async function adminData(request, env) {
     await ensureFeedbackSchema(env);
   }
   const page = Math.max(1, Math.min(10000, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
-  const size = 10, offset = (page - 1) * size;
+  const requestedSize = Number(url.searchParams.get('pageSize') || 50);
+  const size = [10, 25, 50, 100].includes(requestedSize) ? requestedSize : 50;
+  const offset = (page - 1) * size;
   const search = (url.searchParams.get('q') || '').trim().slice(0, 100);
   const pattern = `%${search.replace(/[\\%_]/g, '\\$&')}%`;
   let query, count;
@@ -82,31 +84,31 @@ export async function adminData(request, env) {
        (SELECT MIN(p.expires_at) FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
         WHERE p.status='active' AND p.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ','now') AND ((g.checkout_session_id IS NULL AND lower(p.purchaser_email)=lower(a.email))
         OR (g.status='redeemed' AND lower(g.recipient_email)=lower(a.email)))) AS next_expiry
-      FROM obi_accounts a WHERE a.email LIKE ? ESCAPE '\\' OR a.id LIKE ? ESCAPE '\\' ORDER BY a.created_at DESC LIMIT ? OFFSET ?`;
+      FROM obi_accounts a WHERE a.email LIKE ? ESCAPE '\\' OR a.id LIKE ? ESCAPE '\\' ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`;
     count = "SELECT COUNT(*) AS total FROM obi_accounts WHERE email LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/purchases') {
-    query = "SELECT checkout_session_id,purchaser_email,amount_cents,currency,status,granted_at,expires_at,CASE WHEN payment_intent_id LIKE 'local-bulk-test:%' THEN 'Local bulk test' ELSE 'Checkout record' END AS source FROM purchases WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY granted_at DESC LIMIT ? OFFSET ?";
+    query = "SELECT checkout_session_id,purchaser_email,amount_cents,currency,status,granted_at,expires_at,CASE WHEN payment_intent_id LIKE 'local-bulk-test:%' THEN 'Local bulk test' ELSE 'Checkout record' END AS source FROM purchases WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY granted_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM purchases WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/devices') {
     query = `SELECT d.checkout_session_id,d.claimed_at,d.metadata_json AS metadata,p.purchaser_email,
-      CASE WHEN d.device_hash='UNBOUND' THEN 'Awaiting activation' ELSE 'Bound' END AS binding_status
+      CASE WHEN d.device_hash IN ('UNBOUND','UNBOUND_ACCOUNT') THEN 'Awaiting activation' ELSE 'Bound' END AS binding_status
       FROM reader_devices d LEFT JOIN purchases p ON p.checkout_session_id=d.checkout_session_id
-      WHERE d.checkout_session_id LIKE ? ESCAPE '\\' OR p.purchaser_email LIKE ? ESCAPE '\\' ORDER BY d.claimed_at DESC LIMIT ? OFFSET ?`;
+      WHERE d.checkout_session_id LIKE ? ESCAPE '\\' OR p.purchaser_email LIKE ? ESCAPE '\\' ORDER BY d.claimed_at DESC,d.checkout_session_id DESC LIMIT ? OFFSET ?`;
     count = "SELECT COUNT(*) AS total FROM reader_devices d LEFT JOIN purchases p ON p.checkout_session_id=d.checkout_session_id WHERE d.checkout_session_id LIKE ? ESCAPE '\\' OR p.purchaser_email LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/gifts') {
-    query = "SELECT buyer_email,recipient_email,checkout_session_id,status,created_at,redeemed_at,substr(code,-4) AS code_last4 FROM gift_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR recipient_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ? OFFSET ?";
+    query = "SELECT buyer_email,recipient_email,checkout_session_id,status,created_at,redeemed_at,substr(code,-4) AS code_last4 FROM gift_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR recipient_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM gift_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR recipient_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/content') {
-    query = "SELECT section_id,label,title,kind,position FROM book_sections WHERE title LIKE ? ESCAPE '\\' OR section_id LIKE ? ESCAPE '\\' ORDER BY position LIMIT ? OFFSET ?";
+    query = "SELECT section_id,label,title,kind,position FROM book_sections WHERE title LIKE ? ESCAPE '\\' OR section_id LIKE ? ESCAPE '\\' ORDER BY position,section_id LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM book_sections WHERE title LIKE ? ESCAPE '\\' OR section_id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/transfers') {
-    query = "SELECT t.checkout_session_id,t.created_at,t.metadata_json AS metadata,a.email FROM device_transfer_audit t LEFT JOIN obi_accounts a ON a.id=t.account_id WHERE t.checkout_session_id LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' ORDER BY t.created_at DESC LIMIT ? OFFSET ?";
+    query = "SELECT t.checkout_session_id,t.created_at,t.metadata_json AS metadata,a.email FROM device_transfer_audit t LEFT JOIN obi_accounts a ON a.id=t.account_id WHERE t.checkout_session_id LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' ORDER BY t.created_at DESC,t.id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM device_transfer_audit t LEFT JOIN obi_accounts a ON a.id=t.account_id WHERE t.checkout_session_id LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/bulk-orders') {
-    query = "SELECT id,COALESCE(NULLIF(receipt_email,''),buyer_email) AS buyer_email,quantity,currency,total_minor,provider,CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN claims_open=0 THEN 'paused' ELSE status END AS status,discount_percentage,created_at,paid_at,(SELECT COUNT(*) FROM bulk_order_claims WHERE order_id=bulk_orders.id) AS claim_count,(SELECT COUNT(*) FROM bulk_seats WHERE order_id=bulk_orders.id) AS seat_count,(SELECT COUNT(*) FROM bulk_seats WHERE order_id=bulk_orders.id AND status='claimed') AS claimed_seats FROM bulk_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR receipt_email LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ? OFFSET ?";
+    query = "SELECT id,COALESCE(NULLIF(receipt_email,''),buyer_email) AS buyer_email,quantity,currency,total_minor,provider,CASE WHEN revoked_at IS NOT NULL THEN 'revoked' WHEN claims_open=0 THEN 'paused' ELSE status END AS status,discount_percentage,created_at,paid_at,(SELECT COUNT(*) FROM bulk_order_claims WHERE order_id=bulk_orders.id) AS claim_count,(SELECT COUNT(*) FROM bulk_seats WHERE order_id=bulk_orders.id) AS seat_count,(SELECT COUNT(*) FROM bulk_seats WHERE order_id=bulk_orders.id AND status='claimed') AS claimed_seats FROM bulk_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR receipt_email LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM bulk_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR receipt_email LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/feedback') {
-    query = "SELECT id,purchaser_email,checkout_session_id,rating,comment,created_at,updated_at FROM book_feedback WHERE purchaser_email LIKE ? ESCAPE '\\' OR comment LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC LIMIT ? OFFSET ?";
+    query = "SELECT id,purchaser_email,checkout_session_id,rating,comment,created_at,updated_at FROM book_feedback WHERE purchaser_email LIKE ? ESCAPE '\\' OR comment LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM book_feedback WHERE purchaser_email LIKE ? ESCAPE '\\' OR comment LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
   } else return json({ error: 'Not found' }, 404);
   const filters = ['/api/admin/gifts', '/api/admin/feedback', '/api/admin/bulk-orders'].includes(url.pathname) ? [pattern, pattern, pattern] : [pattern, pattern];

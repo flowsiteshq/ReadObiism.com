@@ -1,3 +1,4 @@
+import { newsletterUnsubscribe, processNewsletterQueue } from './api/src/newsletters.js';
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
@@ -3195,6 +3196,7 @@ export {
 };
 
 export default {
+  scheduled(controller, env, ctx) { ctx.waitUntil(processNewsletterQueue(env)); },
   async fetch(request, env) {
     try {
       return await handleRequest(request, env);
@@ -3225,6 +3227,7 @@ async function handleRequest(request, env) {
     const { applyLocalMysqlAccount } = await import("./api/src/local-mysql-sync.js");
     return applyLocalMysqlAccount(request, env, ensure);
   }
+  if (path === "/api/newsletter/unsubscribe") return newsletterUnsubscribe(request, env);
   if (path.startsWith("/api/admin/")) return handleAdminAuth(request, env);
   if (path.startsWith("/api/blog/")) return publicBlog(request, env);
   if (request.method === "OPTIONS" && path.startsWith("/api/"))

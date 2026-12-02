@@ -9,3 +9,6 @@ GOOGLE_CLIENT_ID = "339479049445-b6ajep162p13r415shpo7e2b13f8gvf3.apps.googleuse
 binding = "OBI_DB"
 database_name = "obi-ism-payments"
 database_id = "2d960ba0-0189-478f-9ea7-0ce9efa9b7f0"
+
+[triggers]
+crons = ["*/5 * * * *"]

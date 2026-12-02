@@ -23,6 +23,7 @@ function emailShell({
   contentHtml = "",
   footerNote = "This is a transactional email about your OBI-ISM reader account.",
   footerReason,
+  footerHtml = "",
 }) {
   const safeSubject = escapeHtml(subject);
   const safePreheader = escapeHtml(preheader);
@@ -126,6 +127,7 @@ function emailShell({
               <div style="height:1px;background-color:#e8dfcf;margin:0 0 18px 0;font-size:0;line-height:0;">&nbsp;</div>
               <p style="margin:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#746c5f;">${safeFooterNote}</p>
               ${safeFooterReason ? `<p style="margin:8px 0 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;color:#746c5f;">${safeFooterReason}</p>` : ""}
+              ${footerHtml}
             </td>
           </tr>
           <tr>
@@ -367,4 +369,24 @@ export function deviceMovedEmail({ deviceLabel, link }) {
     footerReason: "Moving an edition replaces the old device. It does not create an extra simultaneous device.",
   });
   return { subject, html, text };
+}
+
+export function newsletterEmail({ subject, message, link, unsubscribe }) {
+  const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+  const safeUnsubscribe = escapeHtml(unsubscribe);
+  const html = emailShell({
+    subject,
+    preheader: String(message).replace(/\s+/g, ' ').slice(0, 140),
+    badge: 'OBI-ISM JOURNAL',
+    eyebrow: 'A NOTE FROM OBI-ISM',
+    title: subject,
+    intro: '',
+    ctaLabel: link ? 'READ THE STORY' : '',
+    ctaUrl: link || '',
+    contentHtml: `<p style="margin:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.7;color:#5f584c;">${safeMessage}</p>`,
+    footerHtml: `<p style="margin:12px 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;"><a href="${safeUnsubscribe}" style="color:#8b6a1c;text-decoration:underline;">Unsubscribe from journal and newsletter emails</a></p>`,
+    footerNote: 'You are receiving this email as an OBI-ISM reader.',
+  });
+  const text = [subject, '', message, ...(link ? ['', 'Read the story: ' + link] : []), '', 'Unsubscribe from journal and newsletter emails: ' + unsubscribe].join('\n');
+  return { subject, text, html };
 }
