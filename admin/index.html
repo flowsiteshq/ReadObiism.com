@@ -8,7 +8,8 @@
   <meta name="robots" content="noindex, nofollow"><title>Admin workspace | OBI-ISM</title>
   <script>if (/\/admin$/i.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
   <link rel="stylesheet" href="../assets/css/custom/admin.css?v=20261106-reader-expiry">
-  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-transfer-days-20261126.js" defer></script>
+  <link rel="stylesheet" href="../assets/css/custom/admin-messages-20261201.css">
+  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-messages-20261201.js" defer></script>
 </head>
 <body class="auth-pending">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -29,6 +30,7 @@
       <a class="nav-link" href="#devices" data-section="devices"><span class="nav-icon" aria-hidden="true">▣</span> Devices</a>
       <a class="nav-link" href="/admin/analytics.html"><span class="nav-icon" aria-hidden="true">▥</span> Analytics</a>
       <a class="nav-link" href="/admin/blog.html"><span class="nav-icon" aria-hidden="true">✎</span> Journal</a>
+      <a class="nav-link" href="/admin/newsletters.html"><span class="nav-icon" aria-hidden="true">&#9993;</span> Newsletters</a>
       <a class="nav-link" href="#content" data-section="content"><span class="nav-icon" aria-hidden="true">▥</span> Book content</a>
       <a class="nav-link" href="#transfers" data-section="transfers"><span class="nav-icon" aria-hidden="true">◷</span> Device transfers</a>
       <div class="nav-label">CONFIGURATION</div>
@@ -70,7 +72,7 @@
           <div class="table-heading"><div><h2 id="records-heading">Readers</h2><p id="records-description" class="muted"></p></div><form id="search-form" role="search"><label class="visually-hidden" for="search">Search records</label><input id="search" type="search" placeholder="Search email or reference" maxlength="100"><button class="outline-button" type="submit">Search</button></form></div>
           <p id="table-message" class="table-message" aria-live="polite">Loading records…</p>
           <div class="table-scroll"><table><thead id="table-head"></thead><tbody id="table-body"></tbody></table></div>
-          <div class="pagination"><span id="page-info"></span><div><button id="previous" class="outline-button" type="button">Previous</button> <button id="next" class="outline-button" type="button">Next</button></div></div>
+          <div class="pagination"><label class="table-page-size" for="table-page-size">Rows per page <select id="table-page-size"><option value="10">10</option><option value="25">25</option><option value="50" selected>50</option><option value="100">100</option></select></label><span id="page-info"></span><div><button id="previous" class="outline-button" type="button">Previous</button> <button id="next" class="outline-button" type="button">Next</button></div></div>
         </article>
         <article class="panel bulk-orders-panel" id="reader-reset-panel" hidden aria-labelledby="reader-reset-title">
           <div class="panel-heading"><div><h2 id="reader-reset-title">Reset reader password</h2><p id="reader-reset-message">Choose how to help this reader sign in again.</p></div><span class="tag">SECURITY</span></div>
