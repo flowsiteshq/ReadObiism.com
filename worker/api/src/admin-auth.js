@@ -1,3 +1,4 @@
+import { adminReporting } from './reporting.js';
 import { adminNewsletters } from './newsletters.js';
 import { adminBlog } from './blog.js';
 // Separate administrator sessions. Never accept reader tokens as admin credentials.
@@ -94,6 +95,7 @@ export async function handleAdminAuth(request, env) {
       await env.OBI_DB.prepare('CREATE TABLE IF NOT EXISTS admin_audit_log (id TEXT PRIMARY KEY, admin_email TEXT NOT NULL, action TEXT NOT NULL, path TEXT NOT NULL, ip TEXT, created_at TEXT NOT NULL)').run();
       await env.OBI_DB.prepare('INSERT INTO admin_audit_log (id,admin_email,action,path,ip,created_at) VALUES (?,?,?,?,?,?)').bind('aa_' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b=>b.toString(16).padStart(2,'0')).join(''), sess.admin_email, request.method, path, request.headers.get('cf-connecting-ip') || 'unknown', new Date().toISOString()).run();
     } catch {}
+    if (path === '/api/admin/reporting') return adminReporting(request, env, sess);
     if (path === '/api/admin/blog') return adminBlog(request, env);
     if (path === '/api/admin/newsletters') return adminNewsletters(request, env, sess);
     if (path === '/api/admin/readers/password-reset') {
