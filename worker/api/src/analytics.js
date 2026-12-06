@@ -1,5 +1,5 @@
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
-const events=new Set(['page_view','checkout_attempt','checkout_opened']);
+const events=new Set(['page_view','checkout_attempt','checkout_opened','checkout_review','checkout_sign_in','checkout_price_changed','checkout_duplicate','checkout_invalid_email','checkout_quote_failed','checkout_failed','checkout_cancelled','checkout_review_cancelled','checkout_gift_details','checkout_resume']);
 const pages=new Set(['landing','journal','article','bulk','sign_in']);
 const currencies=new Set(['NGN','USD','none']);
 const modes=new Set(['self','gift','bulk','none']);
@@ -33,5 +33,6 @@ export async function analyticsSummary(env){
  const visitors=await db.prepare('SELECT day,COUNT(*) AS total FROM analytics_visitors WHERE day>=? AND day<=? GROUP BY day ORDER BY day').bind(start,today).all();
  const breakdown=await db.prepare("SELECT page,event,SUM(total) AS total FROM analytics_counts WHERE day>=? AND day<=? GROUP BY page,event ORDER BY total DESC").bind(start,today).all();
  const gateways=await db.prepare("SELECT currency,mode,event,SUM(total) AS total FROM analytics_counts WHERE day>=? AND day<=? AND event IN ('checkout_attempt','checkout_opened') GROUP BY currency,mode,event ORDER BY total DESC").bind(start,today).all();
- return json({today,start,days:totals.results,visitors:visitors.results,breakdown:breakdown.results,gateways:gateways.results,timezone:'Africa/Lagos',retentionDays:90});
+ const funnel=await db.prepare("SELECT event,currency,mode,SUM(total) AS total FROM analytics_counts WHERE day>=? AND day<=? AND event NOT IN ('page_view','checkout_attempt','checkout_opened') GROUP BY event,currency,mode ORDER BY total DESC").bind(start,today).all();
+ return json({today,start,days:totals.results,visitors:visitors.results,breakdown:breakdown.results,gateways:gateways.results,funnel:funnel.results,timezone:'Africa/Lagos',retentionDays:90});
 }

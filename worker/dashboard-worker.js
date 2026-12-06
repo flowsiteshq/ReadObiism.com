@@ -1,3 +1,5 @@
+import { publicTestimonials } from './api/src/testimonials.js';
+import { adConfig } from './api/src/ad-config.js';
 import { newsletterUnsubscribe, processNewsletterQueue } from './api/src/newsletters.js';
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
@@ -3252,6 +3254,8 @@ async function handleRequest(request, env) {
     );
   if (path === "/api/features" && request.method === "GET")
     return reply({ features: await getFeatureFlags(env) }, request);
+  if (path === "/api/ad-config" && request.method === "GET") return reply(await adConfig(env), request);
+  if (path === "/api/testimonials" && request.method === "GET") return publicTestimonials(env);
   if (path === "/api/pricing" && request.method === "GET")
     return reply(await getPricing(env), request);
   if (path === "/api/paystack/quote" && request.method === "GET") {

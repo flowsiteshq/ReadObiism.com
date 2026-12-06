@@ -1,3 +1,5 @@
+import { adminTestimonials } from './testimonials.js';
+import { adConfig, saveAdConfig } from './ad-config.js';
 import { adminReporting } from './reporting.js';
 import { adminNewsletters } from './newsletters.js';
 import { adminBlog } from './blog.js';
@@ -96,6 +98,12 @@ export async function handleAdminAuth(request, env) {
       await env.OBI_DB.prepare('INSERT INTO admin_audit_log (id,admin_email,action,path,ip,created_at) VALUES (?,?,?,?,?,?)').bind('aa_' + Array.from(crypto.getRandomValues(new Uint8Array(12)), b=>b.toString(16).padStart(2,'0')).join(''), sess.admin_email, request.method, path, request.headers.get('cf-connecting-ip') || 'unknown', new Date().toISOString()).run();
     } catch {}
     if (path === '/api/admin/reporting') return adminReporting(request, env, sess);
+    if (path === '/api/admin/ad-config') {
+      if (request.method === 'GET') return json(await adConfig(env));
+      if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({error:'Request not allowed.'},403);
+      try { return json(await saveAdConfig(env, await request.json(), sess.admin_email)); } catch (error) { return json({error:error.message || 'Invalid settings.'},400); }
+    }
+    if (path === '/api/admin/testimonials') return adminTestimonials(request, env);
     if (path === '/api/admin/blog') return adminBlog(request, env);
     if (path === '/api/admin/newsletters') return adminNewsletters(request, env, sess);
     if (path === '/api/admin/readers/password-reset') {

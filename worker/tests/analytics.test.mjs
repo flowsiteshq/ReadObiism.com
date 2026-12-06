@@ -15,6 +15,8 @@ test('daily analytics counts views and checkout stages without storing personal 
  assert.equal((await post(event)).status,204);assert.equal((await post(event)).status,204);
  assert.equal((await post({...event,event:'checkout_attempt',currency:'NGN',mode:'gift'})).status,204);
  assert.equal((await post({...event,event:'checkout_opened',currency:'NGN',mode:'gift'})).status,204);
+ assert.equal((await post({...event,event:'checkout_sign_in',currency:'NGN',mode:'gift'})).status,204);
+ assert.equal((await post({...event,event:'checkout_invalid_email',currency:'NGN',mode:'gift'})).status,204);
  assert.equal((await post(event,{'sec-gpc':'1'})).status,204);
  assert.equal((await post({...event,page:'?email=secret'})).status,400);
  assert.equal((await post(event,{origin:'https://elsewhere.test'})).status,403);
@@ -27,6 +29,8 @@ test('daily analytics counts views and checkout stages without storing personal 
  assert.equal(result.days.find(x=>x.event==='checkout_attempt').total,1);
  assert.equal(result.days.find(x=>x.event==='checkout_opened').total,1);
  assert.equal(result.gateways.find(x=>x.event==='checkout_attempt').mode,'gift');
+ assert.equal(result.funnel.find(x=>x.event==='checkout_sign_in').total,1);
+ assert.equal(result.funnel.find(x=>x.event==='checkout_invalid_email').mode,'gift');
  assert.equal(JSON.stringify(result).includes('aaaaaaaa'),false);
  assert.equal(JSON.stringify(result).includes('reader@example.com'),false);
 });
