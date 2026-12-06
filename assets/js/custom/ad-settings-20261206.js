@@ -1,0 +1,5 @@
+﻿(() => {
+ const form=document.getElementById('ad-settings'),status=document.getElementById('ad-status'),button=form.querySelector('[type=submit]');
+ async function load(){try{const r=await window.OBI_API.fetch('/api/admin/ad-config',{cache:'no-store'});if(r.status===401){location.replace('/admin/login.html');return}const data=await r.json();if(!r.ok)throw Error(data.error||'Could not load settings.');for(const key of ['metaPixel','googleId','googlePurchaseLabel'])form.elements[key].value=data[key]||''}catch(e){status.textContent=e.message}}
+ form.addEventListener('submit',async e=>{e.preventDefault();button.disabled=true;status.textContent='Saving…';try{const body=Object.fromEntries(['metaPixel','googleId','googlePurchaseLabel'].map(k=>[k,form.elements[k].value.trim()]));const r=await window.OBI_API.fetch('/api/admin/ad-config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'Could not save settings.');status.textContent='Connections saved.'}catch(err){status.textContent=err.message||'Could not save settings.'}finally{button.disabled=false}});void load();
+})();
