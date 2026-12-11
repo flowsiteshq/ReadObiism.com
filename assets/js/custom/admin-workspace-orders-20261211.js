@@ -284,11 +284,13 @@
         });
         const action = document.createElement('td');
         const view = document.createElement('button');
-        view.type = 'button'; view.className = 'outline-button'; view.textContent = 'CLAIMS';
+        view.type = 'button'; view.className = 'outline-button'; view.textContent = 'VIEW CODES & CLAIMS';
         view.addEventListener('click', () => openBulkClaims(order.id));
         action.append(view); tr.append(action); body.append(tr);
       });
       $('production-bulk-message').textContent = data.items?.length ? '' : 'No production bulk orders yet.';
+      const initialOrder = data.items?.find(order => order.id === selectedBulkOrder) || data.items?.find(order => order.status === 'paid');
+      if (initialOrder) await openBulkClaims(initialOrder.id, false);
       return true;
     } catch (error) {
       $('production-bulk-message').textContent = error.message;
@@ -296,7 +298,7 @@
       return false;
     }
   }
-  async function openBulkClaims(orderId) {
+  async function openBulkClaims(orderId, shouldScroll = true) {
     if (!/^bprod_[a-f0-9]{32}$/.test(orderId || '')) return;
     selectedBulkOrder = orderId;
     const panel = $('bulk-claims-panel');
@@ -352,7 +354,7 @@
       $('bulk-pause').disabled = revoked || !order.claims_open;
       $('bulk-resume').disabled = revoked || Boolean(order.claims_open);
       $('bulk-revoke').disabled = revoked;
-      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (shouldScroll) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (error) {
       $('bulk-claims-message').textContent = error.message;
       toast(error.message, true);
