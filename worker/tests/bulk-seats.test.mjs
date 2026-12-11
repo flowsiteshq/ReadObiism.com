@@ -149,3 +149,10 @@ test('new short codes are emailed to the order receipt address', async () => {
     assert.equal((await verifyBulkOrderPayment(env,orderId)).body.codes_emailed,true);
   } finally {globalThis.fetch=originalFetch;}
 });
+
+test('explicitly queued conversion generates codes when the paid order is verified',async()=>{
+  const db=database(),env={OBI_DB:db,BULK_CODE_ENCRYPTION_KEY:'c7'.repeat(32),RESEND_API_KEY:'re_test',ACCOUNT_FROM_EMAIL:'OBI-ISM <admin@example.test>'};await seed(env);
+  db.raw.prepare('INSERT INTO bulk_order_events VALUES (?,?,?,?,?,?)').run('requested',orderId,'short_codes_conversion_requested','administrator',null,'2026-12-11');
+  const originalFetch=globalThis.fetch;let sends=0;globalThis.fetch=async()=>{sends++;return new Response('{}',{status:200})};
+  try{const first=await verifyBulkOrderPayment(env,orderId);assert.equal(first.status,200);assert.equal(first.body.managed_by_admin,true);assert.equal(first.body.codes_emailed,true);assert.equal(db.raw.prepare('SELECT count(*) AS n FROM bulk_seats').get().n,3);const again=await verifyBulkOrderPayment(env,orderId);assert.equal(again.status,200);assert.equal(sends,1)}finally{globalThis.fetch=originalFetch}
+});

@@ -566,7 +566,15 @@ export async function verifyBulkOrderPayment(env, orderId) {
     return { status: 409, body: { error: "This bulk code has been revoked. Contact support." } };
   if (order.status === "paid") {
     try {
-      const managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
+      let managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
+      if (!managed) {
+        const requested = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_conversion_requested' LIMIT 1").bind(order.id).first();
+        if (requested) {
+          const conversion = await generateBulkShortCodes(env, order.id, 'authorized-order-conversion');
+          managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
+          if (!managed) return { status: conversion.status, body: conversion.body };
+        }
+      }
       if (managed) {
         const sent = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
         return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, codes_emailed: Boolean(sent), quantity: order.quantity } };
