@@ -154,6 +154,13 @@
       const response = await api("/api/bulk/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order_id: order }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not verify this order.");
+      if (data.status === 'paid' && data.managed_by_admin) {
+        $('code-panel').hidden = true;
+        $('seat-panel').hidden = true;
+        $('order-intro').textContent = data.codes_emailed ? 'Each edition has its own single-use activation code. Your codes were emailed to your receipt address.' : 'Each edition has its own single-use activation code. Contact OBI-ISM support if your codes have not arrived.';
+        message(`Payment confirmed. Your order includes ${data.quantity} individual editions.`);
+        return;
+      }
       if (data.status !== "paid" || !data.code) {
         message(data.message || "Payment is not confirmed yet. Please check again.");
         $("retry").hidden = false;
