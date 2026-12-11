@@ -89,6 +89,8 @@ const RATE_LIMITS = {
   "bulk-local-account": { limit: 20, windowSeconds: 3600 },
   "bulk-order-ip": { limit: 30, windowSeconds: 3600 },
   "bulk-order-account": { limit: 15, windowSeconds: 3600 },
+  "bulk-short-ip": { limit: 10, windowSeconds: 3600 },
+  "bulk-short-account": { limit: 5, windowSeconds: 3600 },
   "narration-device": { limit: 60, windowSeconds: 3600 },
 };
 
@@ -281,6 +283,8 @@ async function consumeLimit(env, limitName, identity, nowSeconds = Math.floor(Da
     };
   } catch (error) {
     console.error("Rate limiter failed", error);
+    if (limitName.startsWith("bulk-short-"))
+      return { allowed: false, remaining: 0, retryAfter: 60, identityHash };
     return { allowed: true, remaining: config.limit, retryAfter: 0, identityHash };
   }
 }
@@ -2148,6 +2152,12 @@ async function claimBulkSeatEndpoint(request, env) {
     (await enforceLimit(request, env, "bulk-order", "bulk-order-account", account.id));
   if (rateLimited) return rateLimited;
   const body = await request.json().catch(() => ({}));
+  if (/^\d{5}$/.test(String(body.seat_token || '').trim())) {
+    const shortLimit =
+      (await enforceLimit(request, env, "bulk-short", "bulk-short-ip", clientIp(request))) ||
+      (await enforceLimit(request, env, "bulk-short", "bulk-short-account", account.id));
+    if (shortLimit) return shortLimit;
+  }
   if (!validDeviceToken(body.device_token))
     return reply({ error: "A secure reader device is required." }, request, { status: 400 });
   const result = await claimBulkSeat(

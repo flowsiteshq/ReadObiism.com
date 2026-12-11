@@ -132,6 +132,20 @@ async function hashCode(code) {
   return hashDeviceToken(code);
 }
 
+async function hashSeatCode(env, code) {
+  if (!/^\d{5}$/.test(code)) return hashCode(code);
+  if (!/^[a-f0-9]{64}$/i.test(env.BULK_CODE_ENCRYPTION_KEY || ""))
+    throw new Error("Bulk code encryption is not configured");
+  const key = await crypto.subtle.importKey("raw", fromHex(env.BULK_CODE_ENCRYPTION_KEY), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hexBytes(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("bulk-seat-code:v1:" + code))));
+}
+
+function shortCode() {
+  const random = new Uint32Array(1);
+  do { crypto.getRandomValues(random); } while (random[0] >= 4294900000);
+  return String(random[0] % 100000).padStart(5, "0");
+}
+
 function validEmail(value) {
   return typeof value === "string" && /^\S+@\S+\.\S+$/.test(value.trim());
 }
@@ -552,6 +566,8 @@ export async function verifyBulkOrderPayment(env, orderId) {
     return { status: 409, body: { error: "This bulk code has been revoked. Contact support." } };
   if (order.status === "paid") {
     try {
+      const managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
+      if (managed) return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, quantity: order.quantity } };
       const code = await decryptCode(env, order.id, order.code_encrypted);
       await sendBulkReceipt(env, order.id).catch(() => {});
       const seatData =
@@ -730,6 +746,7 @@ export async function claimBulkOrder(env, account, codeInput, deviceHash) {
     env.OBI_DB.prepare(
       `INSERT OR IGNORE INTO bulk_order_claims (order_id,account_id,checkout_session_id,claimed_at)
       SELECT id,?,?,? FROM bulk_orders WHERE id=? AND status='paid'
+      AND NOT EXISTS (SELECT 1 FROM bulk_seats WHERE order_id=bulk_orders.id)
       AND (SELECT COUNT(*) FROM bulk_order_claims WHERE order_id=bulk_orders.id) < quantity`,
     ).bind(account.id, reference, now, order.id),
     env.OBI_DB.prepare(
@@ -754,6 +771,44 @@ export async function claimBulkOrder(env, account, codeInput, deviceHash) {
 }
 
 export const MAX_INDIVIDUAL_SEATS = 500;
+
+// Convert only an entirely unclaimed paid order, in a single D1 transaction.
+export async function generateBulkShortCodes(env, orderId, actor = "") {
+  if (!/^bprod_[a-f0-9]{32}$/.test(orderId || "")) return { status: 400, body: { error: "Invalid order." } };
+  await ensureBulkOrders(env);
+  const order = await env.OBI_DB.prepare("SELECT id,quantity,status,revoked_at FROM bulk_orders WHERE id=?").bind(orderId).first();
+  if (!order) return { status: 404, body: { error: "Order not found." } };
+  if (order.status !== "paid" || order.revoked_at || order.quantity < 1 || order.quantity > MAX_INDIVIDUAL_SEATS)
+    return { status: 409, body: { error: "This order cannot be converted to individual codes." } };
+  const existing = await env.OBI_DB.prepare("SELECT (SELECT COUNT(*) FROM bulk_seats WHERE order_id=?) AS seats, (SELECT COUNT(*) FROM bulk_order_claims WHERE order_id=?) AS claims").bind(orderId, orderId).first();
+  if (existing.seats || existing.claims) return { status: 409, body: { error: "This order already has codes or claims and cannot be converted." } };
+  const now = new Date().toISOString();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const statements = [], generated = new Set();
+    for (let number = 1; number <= order.quantity; number++) {
+      let code; do { code = shortCode(); } while (generated.has(code));
+      generated.add(code);
+      const hash = await hashSeatCode(env, code);
+      const encrypted = await encryptCode(env, `${orderId}:seat:${number}`, code);
+      statements.push(env.OBI_DB.prepare(`INSERT INTO bulk_seats (id,order_id,seat_no,token_hash,token_encrypted,status,created_at)
+        SELECT ?,id,?,?,?,'available',? FROM bulk_orders WHERE id=? AND status='paid' AND revoked_at IS NULL
+        AND NOT EXISTS (SELECT 1 FROM bulk_order_claims WHERE order_id=bulk_orders.id)`)
+        .bind('seat_' + randomHex(12), number, hash, encrypted, now, orderId));
+    }
+    statements.push(env.OBI_DB.prepare(`INSERT INTO bulk_order_events (id,order_id,event_type,actor,details,created_at)
+      SELECT ?,id,'short_codes_generated',?,?,? FROM bulk_orders WHERE id=? AND (SELECT COUNT(*) FROM bulk_seats WHERE order_id=bulk_orders.id)=quantity`)
+      .bind('boe_' + randomHex(12), actor || null, JSON.stringify({ quantity: order.quantity }), now, orderId));
+    try {
+      const result = await env.OBI_DB.batch(statements);
+      if (result.slice(0, -1).some(row => !Number(row.meta?.changes || 0)))
+        return { status: 409, body: { error: "The order changed before codes could be generated." } };
+      return { status: 200, body: { generated: order.quantity } };
+    } catch (error) {
+      if (!/unique constraint/i.test(String(error))) throw error;
+    }
+  }
+  return { status: 409, body: { error: "Could not allocate unique codes. Please retry." } };
+}
 
 /**
  * Generate one encrypted seat token per copy, up to the per-seat UI limit.
@@ -853,6 +908,10 @@ export async function assignBulkSeat(env, orderId, seatNo, input = {}, actor = "
     .bind(orderId, number)
     .first();
   if (!seat) return { status: 404, body: { error: "Seat not found." } };
+  if (seat.status === "revoked") {
+    const managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(orderId).first();
+    if (managed) return { status: 409, body: { error: "This code is revoked. Contact an administrator." } };
+  }
   if (seat.status === "claimed")
     return {
       status: 409,
@@ -947,7 +1006,7 @@ export async function revokeBulkSeat(env, orderId, seatNo, actor = "") {
 
 export async function claimBulkSeat(env, account, tokenInput, deviceHash) {
   const token = typeof tokenInput === "string" ? tokenInput.trim() : "";
-  if (!/^seat_[a-f0-9]{48}$/.test(token))
+  if (!/^(?:seat_[a-f0-9]{48}|\d{5})$/.test(token))
     return { status: 400, body: { error: "Enter a valid seat link." } };
   await ensureBulkOrders(env);
   const seat = await env.OBI_DB.prepare(
@@ -955,7 +1014,7 @@ export async function claimBulkSeat(env, account, tokenInput, deviceHash) {
       s.claimed_by_account,s.claim_reference,o.status AS order_status,o.currency,o.claims_open,o.revoked_at
     FROM bulk_seats s JOIN bulk_orders o ON o.id=s.order_id WHERE s.token_hash=?`,
   )
-    .bind(await hashCode(token))
+    .bind(await hashSeatCode(env, token))
     .first();
   if (!seat) return { status: 404, body: { error: "That seat link was not found." } };
   if (seat.order_status !== "paid")
@@ -1060,7 +1119,7 @@ export async function bulkOrderClaims(env, orderId) {
   await ensureBulkOrders(env);
   const order = await env.OBI_DB.prepare(
     `SELECT id,buyer_email,receipt_email,quantity,currency,total_minor,provider,status,
-    claims_open,paused_at,revoked_at,created_at,paid_at
+    claims_open,paused_at,revoked_at,created_at,paid_at,code_encrypted
     FROM bulk_orders WHERE id=?`,
   )
     .bind(orderId)
@@ -1099,11 +1158,23 @@ export async function bulkOrderClaims(env, orderId) {
   for (const count of ipCounts.values())
     if (count > 1) alerts.push(`${count} claims from the same network`);
   const seats = await env.OBI_DB.prepare(
-    "SELECT count(*) AS total, SUM(CASE WHEN status='claimed' THEN 1 ELSE 0 END) AS claimed FROM bulk_seats WHERE order_id=?",
+    "SELECT count(*) AS total, SUM(CASE WHEN status='claimed' THEN 1 ELSE 0 END) AS claimed, SUM(CASE WHEN status='available' THEN 1 ELSE 0 END) AS available FROM bulk_seats WHERE order_id=?",
   )
     .bind(order.id)
     .first();
   const claimed = Number(seats?.total || 0) > 0 ? Number(seats.claimed || 0) : claims.length;
+  const seatRows = await env.OBI_DB.prepare(`SELECT s.seat_no,s.token_encrypted,s.status,s.recipient_email,s.claimed_at,a.email AS claimant_email
+    FROM bulk_seats s LEFT JOIN obi_accounts a ON a.id=s.claimed_by_account
+    WHERE s.order_id=? ORDER BY s.seat_no LIMIT 500`).bind(order.id).all();
+  const codes = [];
+  for (const seat of (seatRows.results || [])) {
+    let code = '';
+    try { code = await decryptCode(env, order.id + ':seat:' + seat.seat_no, seat.token_encrypted); } catch { /* Key unavailable. */ }
+    codes.push({number:seat.seat_no,code,status:seat.status,recipient_email:seat.recipient_email||'',claimant_email:seat.claimant_email||'',claimed_at:seat.claimed_at||null});
+  }
+  let sharedCode = '';
+  if (!codes.length && order.code_encrypted) { try { sharedCode = await decryptCode(env, order.id, order.code_encrypted); } catch { /* Key unavailable. */ } }
+  delete order.code_encrypted;
   return {
     status: 200,
     body: {
@@ -1111,8 +1182,10 @@ export async function bulkOrderClaims(env, orderId) {
         ...order,
         claims_open: Number(order.claims_open ?? 1),
         claimed,
-        remaining: Math.max(0, Number(order.quantity) - claimed),
+        remaining: Number(seats?.total || 0) > 0 ? Number(seats.available || 0) : Math.max(0, Number(order.quantity) - claimed),
       },
+      codes,
+      sharedCode,
       claims: claims.map((claim) => ({
         account_id: claim.account_id,
         reference: claim.checkout_session_id,

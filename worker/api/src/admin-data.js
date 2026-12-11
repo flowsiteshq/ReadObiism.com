@@ -35,9 +35,10 @@ export async function adminData(request, env) {
     });
   }
   if (url.pathname === '/api/admin/overview') {
+    await ensureBulkOrders(env);
     const totals = await db.prepare(`SELECT
       (SELECT COUNT(*) FROM obi_accounts) AS readers,
-      (SELECT COUNT(*) FROM purchases) AS purchases,
+      (SELECT COUNT(*) FROM purchases WHERE amount_cents>0 AND checkout_session_id NOT LIKE 'cs_promo_%' AND checkout_session_id NOT LIKE 'cs_manual_%' AND COALESCE(payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-seat:%') + (SELECT COALESCE(SUM(quantity),0) FROM bulk_orders WHERE paid_at IS NOT NULL AND total_minor>0) AS purchases,
       (SELECT COUNT(*) FROM purchases WHERE status='active' AND (expires_at IS NULL OR expires_at > ?)) AS active_editions,
       (SELECT COUNT(*) FROM reader_devices WHERE device_hash NOT IN ('UNBOUND','UNBOUND_ACCOUNT')) AS devices,
       (SELECT COUNT(*) FROM gift_orders) AS gifts,
@@ -50,7 +51,7 @@ export async function adminData(request, env) {
     ]);
     return json({ totals, registrations, purchases, statuses });
   }
-  if (url.pathname === '/api/admin/bulk-orders') {
+  if (['/api/admin/bulk-orders', '/api/admin/purchases'].includes(url.pathname)) {
     await ensureBulkOrders(env);
   }
   if (url.pathname === '/api/admin/bulk-order') {
@@ -87,8 +88,13 @@ export async function adminData(request, env) {
       FROM obi_accounts a WHERE a.email LIKE ? ESCAPE '\\' OR a.id LIKE ? ESCAPE '\\' ORDER BY a.created_at DESC,a.id DESC LIMIT ? OFFSET ?`;
     count = "SELECT COUNT(*) AS total FROM obi_accounts WHERE email LIKE ? ESCAPE '\\' OR id LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/purchases') {
-    query = "SELECT checkout_session_id,purchaser_email,amount_cents,currency,status,granted_at,expires_at,CASE WHEN payment_intent_id LIKE 'local-bulk-test:%' THEN 'Local bulk test' ELSE 'Checkout record' END AS source FROM purchases WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY granted_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?";
-    count = "SELECT COUNT(*) AS total FROM purchases WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
+    const combined = `SELECT p.checkout_session_id,p.purchaser_email,p.amount_cents,p.currency,p.status,p.granted_at,p.expires_at,
+      CASE WHEN p.payment_intent_id LIKE 'local-bulk-test:%' THEN 'Local bulk test' WHEN g.checkout_session_id IS NOT NULL THEN 'Gift' ELSE 'Checkout record' END AS source
+      FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
+      WHERE COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-seat:%'
+      UNION ALL SELECT id,COALESCE(NULLIF(receipt_email,''),buyer_email),total_minor,currency,status,paid_at,NULL,'Bulk order · ' || quantity || ' editions' FROM bulk_orders WHERE paid_at IS NOT NULL`;
+    query = `SELECT * FROM (${combined}) WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY granted_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?`;
+    count = `SELECT COUNT(*) AS total FROM (${combined}) WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'`;
   } else if (url.pathname === '/api/admin/devices') {
     query = `SELECT d.checkout_session_id,d.claimed_at,d.metadata_json AS metadata,p.purchaser_email,
       CASE WHEN d.device_hash IN ('UNBOUND','UNBOUND_ACCOUNT') THEN 'Awaiting activation' ELSE 'Bound' END AS binding_status

@@ -3,7 +3,7 @@
   const $ = (id) => document.getElementById(id);
   const local = location.hostname === '127.0.0.1' && location.port === '5514';
   const seatToken = new URLSearchParams(location.search).get('seat');
-  const isSeat = /^seat_[a-f0-9]{48}$/.test(seatToken || '');
+  const isSeat = /^(?:seat_[a-f0-9]{48}|\d{5})$/.test(seatToken || '');
   async function checkAccount() {
     try {
       const response = await api('/api/account/access', { cache: 'no-store' });
@@ -56,12 +56,13 @@
   $('bulk-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const code = $('code').value.trim().toUpperCase();
-    if (!/^OBI-BULK-(?:[A-F0-9]{48}|[A-F0-9]{32})$/.test(code) || (code.length === 41 && !local)) { $('message').textContent = 'Enter the full activation code.'; return; }
+    const shortCode = /^\d{5}$/.test(code);
+    if (!shortCode && (!/^OBI-BULK-(?:[A-F0-9]{48}|[A-F0-9]{32})$/.test(code) || (code.length === 41 && !local))) { $('message').textContent = 'Enter your activation code.'; return; }
     $('submit').disabled = true;
     $('message').textContent = 'Activating your edition…';
     try {
       const device = await deviceFor(code);
-      const response = await api(code.length === 41 && local ? '/api/bulk/local/redeem' : '/api/bulk/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, device_token: device }) });
+      const response = await api(shortCode ? '/api/bulk/seat/claim' : code.length === 41 && local ? '/api/bulk/local/redeem' : '/api/bulk/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(shortCode ? { seat_token: code, device_token: device } : { code, device_token: device }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || 'Could not activate the edition.');
       localStorage.setItem('obi-ism.reader-device.' + data.session_id, device);
