@@ -145,6 +145,7 @@ test('new short codes are emailed to the order receipt address', async () => {
     assert.deepEqual(email.to,['buyer@example.test']);
     assert.equal(email.text.match(/^\d+\. \d{5}$/gm).length,10);
     assert.match(email.text,/bulk-redeem/);
+    assert.equal((email.html.match(/Share on WhatsApp/g) || []).length,10);
     assert.equal((await verifyBulkOrderPayment(env,orderId)).body.codes_emailed,true);
   } finally {globalThis.fetch=originalFetch;}
 });

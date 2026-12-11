@@ -324,6 +324,10 @@
           if (code.code) {
             const copy=document.createElement('button'); copy.type='button'; copy.className='outline-button'; copy.textContent='COPY';
             copy.addEventListener('click',async()=>{try {await navigator.clipboard.writeText(code.code);toast('Code copied.');} catch {toast('Select the code to copy it.',true);}}); action.append(copy);
+            if (code.status === 'available') {
+              const share=document.createElement('a'); share.className='outline-button'; share.textContent='WHATSAPP'; share.target='_blank'; share.rel='noopener noreferrer';
+              share.href='https://wa.me/?text='+encodeURIComponent('Your OBI-ISM edition activation code: '+code.code+'\n\nOpen https://readobiism.com/bulk-redeem and sign in to activate your edition.'); action.append(share);
+            }
           }
           const button=document.createElement('button'); button.type='button'; button.className='outline-button'; button.textContent='REVOKE';
           button.addEventListener('click',()=>bulkSeatRevoke(code.number)); action.append(button);

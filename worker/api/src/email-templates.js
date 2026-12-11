@@ -273,7 +273,10 @@ export function bulkCodesEmail({ codes, link }) {
     subject, preheader: 'Your individual OBI-ISM edition codes are ready.', badge: 'BULK',
     eyebrow: 'YOUR BULK ORDER', title: 'Your editions are ready.',
     intro: 'Each code activates one edition. Share one privately with each reader.',
-    contentHtml: `<div style="padding:20px;background:#fbf8f1;border:1px solid #e8dfcf;border-radius:12px;font-family:monospace;font-size:18px;line-height:1.8">${codes.map((code, index) => `${index + 1}. ${escapeHtml(code)}`).join('<br>')}</div>`,
+    contentHtml: `<div style="padding:20px;background:#fbf8f1;border:1px solid #e8dfcf;border-radius:12px;font-family:monospace;font-size:18px;line-height:2.1">${codes.map((code, index) => {
+      const share = 'https://wa.me/?text=' + encodeURIComponent(`Your OBI-ISM edition activation code: ${code}\n\nOpen ${link} and sign in to activate your edition.`);
+      return `${index + 1}. <strong>${escapeHtml(code)}</strong> &nbsp; <a href="${escapeHtml(share)}" style="font-family:Arial,sans-serif;font-size:12px;color:#177b42">Share on WhatsApp</a>`;
+    }).join('<br>')}</div>`,
     ctaLabel: 'OPEN ACTIVATION PAGE', ctaUrl: link,
     footerNote: 'Keep these codes private. Each code can be used once.',
   });
