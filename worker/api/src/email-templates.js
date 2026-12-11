@@ -265,6 +265,21 @@ export function giftCodeEmail({ code, link, recipientName, recipientEmail, messa
   return { subject, html, text };
 }
 
+export function bulkCodesEmail({ codes, link }) {
+  const subject = 'Your OBI-ISM activation codes';
+  const list = codes.map((code, index) => `${index + 1}. ${code}`).join('\n');
+  const text = `OBI-ISM\nYour individual activation codes\n\nEach code can be used once. Share one privately with each reader.\n\n${list}\n\nReaders can sign in and enter their code at ${link}\n\nKeep these codes private.`;
+  const html = emailShell({
+    subject, preheader: 'Your individual OBI-ISM edition codes are ready.', badge: 'BULK',
+    eyebrow: 'YOUR BULK ORDER', title: 'Your editions are ready.',
+    intro: 'Each code activates one edition. Share one privately with each reader.',
+    contentHtml: `<div style="padding:20px;background:#fbf8f1;border:1px solid #e8dfcf;border-radius:12px;font-family:monospace;font-size:18px;line-height:1.8">${codes.map((code, index) => `${index + 1}. ${escapeHtml(code)}`).join('<br>')}</div>`,
+    ctaLabel: 'OPEN ACTIVATION PAGE', ctaUrl: link,
+    footerNote: 'Keep these codes private. Each code can be used once.',
+  });
+  return { subject, html, text };
+}
+
 export function bulkReceiptEmail({ orderId, quantity, link, email }) {
   const safeOrder = escapeHtml(orderId);
   const safeEmail = escapeHtml(email);

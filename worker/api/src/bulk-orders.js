@@ -2,7 +2,7 @@
 import { hashDeviceToken } from "./security.js";
 import { paystackQuote } from "./paystack-fees.js";
 import { isFeatureEnabled } from "./feature-flags.js";
-import { bulkReceiptEmail } from "./email-templates.js";
+import { bulkReceiptEmail, bulkCodesEmail } from "./email-templates.js";
 import { EDITION_SKU } from "./pricing.js";
 import { getPricing, getAccessDays, accessExpiry } from "./pricing-store.js";
 import { liveEdition } from "./edition-store.js";
@@ -567,7 +567,10 @@ export async function verifyBulkOrderPayment(env, orderId) {
   if (order.status === "paid") {
     try {
       const managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
-      if (managed) return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, quantity: order.quantity } };
+      if (managed) {
+        const sent = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
+        return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, codes_emailed: Boolean(sent), quantity: order.quantity } };
+      }
       const code = await decryptCode(env, order.id, order.code_encrypted);
       await sendBulkReceipt(env, order.id).catch(() => {});
       const seatData =
@@ -802,12 +805,40 @@ export async function generateBulkShortCodes(env, orderId, actor = "") {
       const result = await env.OBI_DB.batch(statements);
       if (result.slice(0, -1).some(row => !Number(row.meta?.changes || 0)))
         return { status: 409, body: { error: "The order changed before codes could be generated." } };
-      return { status: 200, body: { generated: order.quantity } };
+      const email = await sendBulkCodesEmail(env, orderId, actor);
+      return { status: 200, body: { generated: order.quantity, email_sent: email.status === 200, email_error: email.status === 200 ? null : email.body.error } };
     } catch (error) {
       if (!/unique constraint/i.test(String(error))) throw error;
     }
   }
   return { status: 409, body: { error: "Could not allocate unique codes. Please retry." } };
+}
+
+export async function sendBulkCodesEmail(env, orderId, actor = "") {
+  if (!/^bprod_[a-f0-9]{32}$/.test(orderId || "")) return { status: 400, body: { error: "Invalid order." } };
+  await ensureBulkOrders(env);
+  const order = await env.OBI_DB.prepare("SELECT id,status,revoked_at,receipt_email,buyer_email FROM bulk_orders WHERE id=?").bind(orderId).first();
+  const managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(orderId).first();
+  const to = String(order?.receipt_email || order?.buyer_email || '').trim().toLowerCase();
+  if (!order || order.status !== 'paid' || order.revoked_at || !managed) return { status: 409, body: { error: 'Individual codes are not available for this order.' } };
+  if (!validEmail(to) || /@phone\.obiism\.local$/i.test(to)) return { status: 409, body: { error: 'This order has no valid receipt email.' } };
+  const from = env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL;
+  if (!env.RESEND_API_KEY?.startsWith('re_') || !from) return { status: 503, body: { error: 'Email is not configured. The codes are available in the dashboard.' } };
+  const rows = await env.OBI_DB.prepare("SELECT seat_no,token_encrypted FROM bulk_seats WHERE order_id=? AND status='available' ORDER BY seat_no").bind(orderId).all();
+  if (!rows.results?.length) return { status: 409, body: { error: 'No unused codes are available to email.' } };
+  const codes = [];
+  try { for (const seat of rows.results) codes.push(await decryptCode(env, `${orderId}:seat:${seat.seat_no}`, seat.token_encrypted)); }
+  catch { return { status: 503, body: { error: 'The codes could not be recovered for email.' } }; }
+  const origin = String(env.OBI_PUBLIC_APP_URL || 'https://readobiism.com').replace(/\/+$/, '');
+  const message = bulkCodesEmail({ codes, link: `${origin}/bulk-redeem` });
+  try {
+    const payload = JSON.stringify({ from, to:[to], reply_to:'admin@readobiism.com', subject:message.subject, html:message.html, text:message.text, tags:[{ name:'type', value:'bulk-codes' }] });
+    const idempotencyKey = 'bulk-codes/' + orderId + '/' + await hashDeviceToken(payload);
+    const response = await fetch('https://api.resend.com/emails', { method:'POST', headers:{ authorization:`Bearer ${env.RESEND_API_KEY}`, 'content-type':'application/json', 'idempotency-key':idempotencyKey }, body:payload });
+    if (!response.ok) throw new Error('Email provider rejected delivery');
+    await env.OBI_DB.prepare("INSERT INTO bulk_order_events (id,order_id,event_type,actor,details,created_at) VALUES (?,?,?,?,?,?)").bind('boe_'+randomHex(12),orderId,'short_codes_emailed',actor || null,JSON.stringify({count:codes.length}),new Date().toISOString()).run();
+    return { status:200, body:{ sent:true, count:codes.length, recipient:to } };
+  } catch { return { status:502, body:{ error:'The codes were created, but email delivery could not be confirmed. Please retry from the dashboard.' } }; }
 }
 
 /**

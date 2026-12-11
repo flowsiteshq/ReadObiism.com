@@ -7,7 +7,7 @@ import { adminBlog } from './blog.js';
 import { hashDeviceToken, same } from './security.js';
 import { adminData } from './admin-data.js';
 import { getPricing, savePricing, validatePricing } from './pricing-store.js';
-import { setBulkOrderClaimsState, generateBulkShortCodes, revokeBulkSeat } from './bulk-orders.js';
+import { setBulkOrderClaimsState, generateBulkShortCodes, revokeBulkSeat, sendBulkCodesEmail } from './bulk-orders.js';
 import { getAdminFeatureFlags, setFeatureFlag, isFeatureEnabled } from './feature-flags.js';
 import { decodeWatermarks, encodeWatermark } from './watermark.js';
 import { bulkLocalEnabled, createBulkLocal, ensureBulkLocal, startBulkPaystackTest, startBulkCheckoutTest, verifyBulkPaymentTest, NGN_PRICE_KOBO, USD_PRICE_CENTS } from './bulk-local.js';
@@ -179,12 +179,13 @@ export async function handleAdminAuth(request, env) {
       }
       return json({ ids, matches });
     }
-    if (path === '/api/admin/bulk-order/short-codes' || path === '/api/admin/bulk-order/seat/revoke') {
+    if (path === '/api/admin/bulk-order/short-codes' || path === '/api/admin/bulk-order/seat/revoke' || path === '/api/admin/bulk-order/email-codes') {
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
       if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'Request not allowed.' }, 403);
       const body = await request.json().catch(() => ({}));
       const result = path.endsWith('/short-codes')
         ? await generateBulkShortCodes(env, body.order_id, sess.admin_email)
+        : path.endsWith('/email-codes') ? await sendBulkCodesEmail(env, body.order_id, sess.admin_email)
         : await revokeBulkSeat(env, body.order_id, body.seat_no, sess.admin_email);
       return json(result.body, result.status);
     }

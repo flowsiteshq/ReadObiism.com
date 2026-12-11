@@ -132,3 +132,19 @@ test('shared orders with claims cannot be converted',async()=>{
   assert.equal((await generateBulkShortCodes(env,orderId)).status,409);
   assert.equal(db.raw.prepare('SELECT COUNT(*) AS n FROM bulk_seats').get().n,0);
 });
+
+test('new short codes are emailed to the order receipt address', async () => {
+  const db=database(),env={OBI_DB:db,BULK_CODE_ENCRYPTION_KEY:'c7'.repeat(32),RESEND_API_KEY:'re_test',ACCOUNT_FROM_EMAIL:'OBI-ISM <admin@example.test>'};
+  await seed(env);
+  db.raw.prepare('UPDATE bulk_orders SET quantity=10,receipt_email=? WHERE id=?').run('buyer@example.test',orderId);
+  const originalFetch=globalThis.fetch; let email;
+  globalThis.fetch=async (_url, options) => {email=JSON.parse(options.body);return new Response('{}',{status:200});};
+  try {
+    const result=await generateBulkShortCodes(env,orderId,'admin@example.test');
+    assert.equal(result.body.generated,10); assert.equal(result.body.email_sent,true);
+    assert.deepEqual(email.to,['buyer@example.test']);
+    assert.equal(email.text.match(/^\d+\. \d{5}$/gm).length,10);
+    assert.match(email.text,/bulk-redeem/);
+    assert.equal((await verifyBulkOrderPayment(env,orderId)).body.codes_emailed,true);
+  } finally {globalThis.fetch=originalFetch;}
+});

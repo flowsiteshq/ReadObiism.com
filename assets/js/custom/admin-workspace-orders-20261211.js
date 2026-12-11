@@ -315,6 +315,7 @@
       const codes = data.codes?.length ? data.codes : data.sharedCode ? [{code:data.sharedCode,status:'Shared code',claimant_email:'',recipient_email:'',claimed_at:null}] : [];
       if (!codes.length) { const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=5;td.textContent='No recoverable codes available for this order.';tr.append(td);codeBody.append(tr); }
       $('bulk-generate-codes').hidden = Boolean(data.codes?.length || order.claimed || order.status !== 'paid' || order.revoked_at || order.quantity > 500);
+      $('bulk-email-codes').hidden = !data.codes?.some(code => /^\d{5}$/.test(code.code || '') && code.status === 'available');
       codes.forEach(code=>{
         const tr=document.createElement('tr');
         [code.code || 'Unavailable',code.status,code.claimant_email || '—',code.claimed_at ? format('created_at',code.claimed_at,code) : '—'].forEach(value=>{const td=document.createElement('td');td.textContent=String(value);tr.append(td)});
@@ -369,7 +370,18 @@
       const response=await window.OBI_API.fetch('/api/admin/bulk-order/short-codes',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({order_id:selectedBulkOrder})});
       const data=await response.json().catch(()=>({}));
       if (!response.ok) throw new Error(data.error || 'Could not generate codes.');
-      await openBulkClaims(selectedBulkOrder); await loadProductionBulkOrders(); toast(`${data.generated} codes generated.`);
+      await openBulkClaims(selectedBulkOrder); await loadProductionBulkOrders();
+      toast(data.email_sent ? `${data.generated} codes generated and emailed to the buyer.` : `${data.generated} codes generated. ${data.email_error || 'Email could not be confirmed.'}`, !data.email_sent);
+    } catch(error) { toast(error.message,true); } finally { button.disabled=false; }
+  }
+  async function emailBulkCodes() {
+    if (!selectedBulkOrder) return;
+    const button=$('bulk-email-codes'); button.disabled=true;
+    try {
+      const response=await window.OBI_API.fetch('/api/admin/bulk-order/email-codes',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({order_id:selectedBulkOrder})});
+      const data=await response.json().catch(()=>({}));
+      if (!response.ok) throw new Error(data.error || 'Could not send the codes.');
+      toast(`Sent ${data.count} unused codes to ${data.recipient}.`);
     } catch(error) { toast(error.message,true); } finally { button.disabled=false; }
   }
   async function bulkOrderAction(action) {
@@ -657,6 +669,7 @@
   });
   $('bulk-pause').addEventListener('click', () => bulkOrderAction('pause'));
   $('bulk-generate-codes').addEventListener('click', generateBulkCodes);
+  $('bulk-email-codes').addEventListener('click', emailBulkCodes);
   $('bulk-resume').addEventListener('click', () => bulkOrderAction('resume'));
   $('bulk-revoke').addEventListener('click', () => bulkOrderAction('revoke'));
   $('reader-reset-close')?.addEventListener('click', () => { $('reader-reset-panel').hidden = true; selectedReader = null; });

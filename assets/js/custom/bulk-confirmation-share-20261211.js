@@ -157,7 +157,8 @@
       if (data.status === 'paid' && data.managed_by_admin) {
         $('code-panel').hidden = true;
         $('seat-panel').hidden = true;
-        message('Payment confirmed. Your individual activation codes are managed by the OBI-ISM administrator.');
+        $('order-intro').textContent = data.codes_emailed ? 'Each edition has its own single-use activation code. Your codes were emailed to your receipt address.' : 'Each edition has its own single-use activation code. Contact OBI-ISM support if your codes have not arrived.';
+        message(`Payment confirmed. Your order includes ${data.quantity} individual editions.`);
         return;
       }
       if (data.status !== "paid" || !data.code) {
