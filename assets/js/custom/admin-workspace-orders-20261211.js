@@ -320,21 +320,26 @@
       $('bulk-email-codes').hidden = !data.codes?.some(code => /^\d{5}$/.test(code.code || '') && code.status === 'available');
       codes.forEach(code=>{
         const tr=document.createElement('tr');
-        [code.code || 'Unavailable',code.status,code.claimant_email || '—',code.claimed_at ? format('created_at',code.claimed_at,code) : '—'].forEach(value=>{const td=document.createElement('td');td.textContent=String(value);tr.append(td)});
+        const codeCell=document.createElement('td');
+        const codeValue=document.createElement('span');codeValue.className='bulk-code-value';codeValue.textContent=code.code || 'Unavailable';codeCell.append(codeValue);tr.append(codeCell);
+        const statusCell=document.createElement('td');
+        const status=document.createElement('span');status.className='bulk-code-status';status.dataset.status=String(code.status || '').toLowerCase();status.textContent=String(code.status || 'Unknown').replace(/^./,value=>value.toUpperCase());statusCell.append(status);tr.append(statusCell);
+        [code.claimant_email || '—',code.claimed_at ? format('created_at',code.claimed_at,code) : '—'].forEach(value=>{const td=document.createElement('td');td.textContent=String(value);tr.append(td)});
         const action=document.createElement('td');
+        const actionGroup=document.createElement('div');actionGroup.className='bulk-code-actions';
         if (code.number && code.status !== 'revoked') {
           if (code.code) {
             const copy=document.createElement('button'); copy.type='button'; copy.className='outline-button'; copy.textContent='COPY';
-            copy.addEventListener('click',async()=>{try {await navigator.clipboard.writeText(code.code);toast('Code copied.');} catch {toast('Select the code to copy it.',true);}}); action.append(copy);
+            copy.setAttribute('aria-label','Copy activation code');copy.addEventListener('click',async()=>{try {await navigator.clipboard.writeText(code.code);toast('Code copied.');} catch {toast('Select the code to copy it.',true);}}); actionGroup.append(copy);
             if (code.status === 'available') {
               const share=document.createElement('a'); share.className='outline-button'; share.textContent='WHATSAPP'; share.target='_blank'; share.rel='noopener noreferrer';
-              share.href='https://wa.me/?text='+encodeURIComponent('Your OBI-ISM edition activation code: '+code.code+'\n\nOpen https://readobiism.com/bulk-redeem and sign in to activate your edition.'); action.append(share);
+              share.href='https://wa.me/?text='+encodeURIComponent('Your OBI-ISM edition activation code: '+code.code+'\n\nOpen https://readobiism.com/bulk-redeem and sign in to activate your edition.'); share.setAttribute('aria-label','Share activation code on WhatsApp');actionGroup.append(share);
             }
           }
-          const button=document.createElement('button'); button.type='button'; button.className='outline-button'; button.textContent='REVOKE';
-          button.addEventListener('click',()=>bulkSeatRevoke(code.number)); action.append(button);
+          const button=document.createElement('button'); button.type='button'; button.className='outline-button bulk-action-danger'; button.textContent='REVOKE';
+          button.setAttribute('aria-label','Revoke activation code');button.addEventListener('click',()=>bulkSeatRevoke(code.number)); actionGroup.append(button);
         }
-        tr.append(action);codeBody.append(tr);
+        action.append(actionGroup);tr.append(action);codeBody.append(tr);
       });
       $('bulk-claims-body').replaceChildren();
       (data.claims || []).forEach((claim) => {

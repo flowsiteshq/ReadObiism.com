@@ -7,9 +7,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow"><title>Admin workspace | OBI-ISM</title>
   <script>if (/\/admin$/i.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
-  <link rel="stylesheet" href="../assets/css/custom/admin.css?v=20261106-reader-expiry">
+  <link rel="stylesheet" href="../assets/css/custom/admin.css?v=20261211-bulk-layout">
   <link rel="stylesheet" href="../assets/css/custom/admin-messages-20261201.css">
-  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=3" defer></script>
+  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=4" defer></script>
 </head>
 <body class="auth-pending">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -97,21 +97,26 @@
           <div class="panel-heading"><div><h2 id="production-bulk-title">Production bulk orders</h2><p>Review group purchases, activation codes and claims.</p></div><span class="tag">LIVE</span></div>
           <p class="support-copy">Select <strong>VIEW CODES &amp; CLAIMS</strong> on an order to manage its activation codes. Buyers can purchase editions at <a href="/bulk" class="text-link">the group purchase page</a>.</p>
           <p id="production-bulk-message" class="table-message" aria-live="polite">Loading…</p>
-          <div class="table-scroll"><table><thead><tr><th>Buyer</th><th>Order</th><th>Copies</th><th>Claimed</th><th>Amount</th><th>Provider</th><th>Status</th><th>Created</th><th>Paid</th><th>Action</th></tr></thead><tbody id="production-bulk-body"></tbody></table></div>
+          <p class="bulk-table-hint">Swipe sideways to see the full table.</p><div class="table-scroll bulk-table-scroll" tabindex="0" role="region" aria-label="Production bulk orders, scroll horizontally"><table class="bulk-table"><caption class="visually-hidden">Production bulk orders</caption><thead><tr><th>Buyer</th><th>Order</th><th>Copies</th><th>Claimed</th><th>Amount</th><th>Provider</th><th>Status</th><th>Created</th><th>Paid</th><th>Action</th></tr></thead><tbody id="production-bulk-body"></tbody></table></div>
         </article>
         <article class="panel bulk-orders-panel" id="bulk-claims-panel" hidden aria-labelledby="bulk-claims-title">
           <div class="panel-heading"><div><h2 id="bulk-claims-title">Bulk access control</h2><p id="bulk-claims-message">Select a production order to review its claims.</p></div><span class="tag">SECURITY</span></div>
           <p id="bulk-claims-summary" class="support-copy"></p>
           <p id="bulk-claims-alerts" class="table-message" aria-live="polite"></p>
-          <div class="bulk-create-row">
+          <div class="bulk-order-actions" aria-label="Order access controls">
             <button class="outline-button" id="bulk-pause" type="button">PAUSE NEW CLAIMS</button>
             <button class="outline-button" id="bulk-resume" type="button">RESUME CLAIMS</button>
-            <button class="outline-button" id="bulk-revoke" type="button">REVOKE CODE</button>
+            <button class="outline-button bulk-action-danger" id="bulk-revoke" type="button">REVOKE ORDER CODE</button>
           </div>
-          <h3>Activation codes</h3><p class="support-copy">Share each code privately with one reader. Creating individual codes replaces the shared code.</p>
-          <button class="outline-button" id="bulk-generate-codes" type="button" hidden>GENERATE INDIVIDUAL CODES</button>
-          <button class="outline-button" id="bulk-email-codes" type="button" hidden>EMAIL UNUSED CODES TO BUYER</button>
-          <div class="table-scroll"><table><thead><tr><th>Code</th><th>Status</th><th>Used by</th><th>Claimed</th><th>Action</th></tr></thead><tbody id="bulk-codes-body"></tbody></table></div><div class="table-scroll"><table><thead><tr><th>Claimant</th><th>Contact</th><th>Reference</th><th>Device</th><th>Risk</th><th>Claimed</th><th>Status</th></tr></thead><tbody id="bulk-claims-body"></tbody></table></div>
+          <section class="bulk-detail-section" aria-labelledby="bulk-codes-heading">
+            <div class="bulk-section-heading"><div><h3 id="bulk-codes-heading">Activation codes</h3><p class="support-copy">Share each code privately with one reader. Creating individual codes replaces the shared code.</p></div>
+              <div class="bulk-section-actions"><button class="outline-button" id="bulk-generate-codes" type="button" hidden>GENERATE INDIVIDUAL CODES</button><button class="outline-button" id="bulk-email-codes" type="button" hidden>EMAIL UNUSED CODES TO BUYER</button></div>
+            </div>
+            <p class="bulk-table-hint">Swipe sideways to see the code actions.</p><div class="table-scroll bulk-table-scroll" tabindex="0" role="region" aria-label="Individual activation codes, scroll horizontally"><table class="bulk-table bulk-codes-table"><caption class="visually-hidden">Individual activation codes</caption><thead><tr><th>Code</th><th>Status</th><th>Used by</th><th>Claimed</th><th>Actions</th></tr></thead><tbody id="bulk-codes-body"></tbody></table></div>
+          </section>
+          <section class="bulk-detail-section" aria-labelledby="bulk-claims-heading"><div class="bulk-section-heading"><div><h3 id="bulk-claims-heading">Shared code claims</h3><p class="support-copy">Readers who claimed a shared code appear here.</p></div></div>
+            <p class="bulk-table-hint">Swipe sideways to see the full table.</p><div class="table-scroll bulk-table-scroll" tabindex="0" role="region" aria-label="Shared code claims, scroll horizontally"><table class="bulk-table"><caption class="visually-hidden">Shared code claims</caption><thead><tr><th>Claimant</th><th>Contact</th><th>Reference</th><th>Device</th><th>Risk</th><th>Claimed</th><th>Status</th></tr></thead><tbody id="bulk-claims-body"></tbody></table></div>
+          </section>
         </article>
         <div class="notice"><strong>Local test tools</strong><span>The controls below are loopback-only and never take a live payment. Production orders appear above.</span></div>
         <div class="bulk-layout">
