@@ -9,7 +9,7 @@
   <script>if (/\/admin$/i.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
   <link rel="stylesheet" href="../assets/css/custom/admin.css?v=20261106-reader-expiry">
   <link rel="stylesheet" href="../assets/css/custom/admin-messages-20261201.css">
-  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=2" defer></script>
+  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=3" defer></script>
 </head>
 <body class="auth-pending">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -56,7 +56,7 @@
         <div class="section-heading"><div><h2 id="overview-heading">At a glance</h2><p>Current records in your connected database.</p></div><span id="updated" class="label">LOADING</span></div>
         <div class="stats-grid">
           <article class="stat-card"><div class="stat-top"><span>Readers</span><span class="stat-icon">♙</span></div><strong id="stat-readers">—</strong><p>Registered accounts</p></article>
-          <article class="stat-card"><div class="stat-top"><span>Purchases</span><span class="stat-icon">▤</span></div><strong id="stat-purchases">—</strong><p>Paid single, gift and bulk editions</p></article>
+          <article class="stat-card"><div class="stat-top"><span>Purchases</span><span class="stat-icon">▤</span></div><strong id="stat-purchases">—</strong><p>Single, gift, bulk and complimentary editions</p></article>
           <article class="stat-card"><div class="stat-top"><span>Active editions</span><span class="stat-icon">▥</span></div><strong id="stat-editions">—</strong><p>Active purchase records</p></article>
           <article class="stat-card"><div class="stat-top"><span>Bound devices</span><span class="stat-icon">▣</span></div><strong id="stat-devices">—</strong><p>Recorded activations</p></article>
         </div>
@@ -95,7 +95,7 @@
       <section id="bulk-workspace" class="section" hidden aria-labelledby="bulk-heading">
         <article class="panel bulk-orders-panel" aria-labelledby="production-bulk-title">
           <div class="panel-heading"><div><h2 id="production-bulk-title">Production bulk orders</h2><p>Review group purchases, activation codes and claims.</p></div><span class="tag">LIVE</span></div>
-          <p class="support-copy">Buyers can purchase editions at <a href="/bulk" class="text-link">the group purchase page</a>.</p>
+          <p class="support-copy">Select <strong>VIEW CODES &amp; CLAIMS</strong> on an order to manage its activation codes. Buyers can purchase editions at <a href="/bulk" class="text-link">the group purchase page</a>.</p>
           <p id="production-bulk-message" class="table-message" aria-live="polite">Loading…</p>
           <div class="table-scroll"><table><thead><tr><th>Buyer</th><th>Order</th><th>Copies</th><th>Claimed</th><th>Amount</th><th>Provider</th><th>Status</th><th>Created</th><th>Paid</th><th>Action</th></tr></thead><tbody id="production-bulk-body"></tbody></table></div>
         </article>

@@ -38,7 +38,7 @@ export async function adminData(request, env) {
     await ensureBulkOrders(env);
     const totals = await db.prepare(`SELECT
       (SELECT COUNT(*) FROM obi_accounts) AS readers,
-      (SELECT COUNT(*) FROM purchases WHERE amount_cents>0 AND checkout_session_id NOT LIKE 'cs_promo_%' AND checkout_session_id NOT LIKE 'cs_manual_%' AND COALESCE(payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-seat:%') + (SELECT COALESCE(SUM(quantity),0) FROM bulk_orders WHERE paid_at IS NOT NULL AND total_minor>0) AS purchases,
+      (SELECT COUNT(*) FROM purchases WHERE (amount_cents>0 OR checkout_session_id LIKE 'cs_promo_%' OR checkout_session_id LIKE 'cs_manual_%') AND COALESCE(payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-seat:%') + (SELECT COALESCE(SUM(quantity),0) FROM bulk_orders WHERE paid_at IS NOT NULL AND total_minor>0) AS purchases,
       (SELECT COUNT(*) FROM purchases WHERE status='active' AND (expires_at IS NULL OR expires_at > ?)) AS active_editions,
       (SELECT COUNT(*) FROM reader_devices WHERE device_hash NOT IN ('UNBOUND','UNBOUND_ACCOUNT')) AS devices,
       (SELECT COUNT(*) FROM gift_orders) AS gifts,
