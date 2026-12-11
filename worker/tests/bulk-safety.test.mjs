@@ -28,3 +28,4 @@ test('ordinary health and local-only bulk guards are unchanged', async () => {
   const localOnly = await call('/api/bulk/local/redeem');
   assert.equal(localOnly.status, 404);
 });
+test('bulk checkout never opens Stripe when the environment would reject verification',async()=>{const {createBulkOrderCheckout}=await import('../api/src/bulk-orders.js');for(const env of [{OBI_STRIPE_SECRET_KEY:'sk_live_example'},{OBI_STRIPE_SECRET_KEY:'sk_test_example',OBI_STRIPE_REQUIRE_LIVE:'1'}]){env.BULK_CODE_ENCRYPTION_KEY='a'.repeat(64);const result=await createBulkOrderCheckout(env,'buyer@example.test',20,'stripe',null,'buyer@example.test');assert.equal(result.status,503);assert.match(result.body.error,/temporarily unavailable/i)}});

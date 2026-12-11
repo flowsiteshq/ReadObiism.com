@@ -303,6 +303,10 @@ export async function createBulkOrderCheckout(
   } else {
     if (!env.OBI_STRIPE_SECRET_KEY?.startsWith("sk_"))
       return { status: 503, body: { error: "Stripe is not configured." } };
+    // Do not take a live payment if this deployment would reject it at verification.
+    if ((env.OBI_STRIPE_SECRET_KEY.startsWith("sk_live_") && env.OBI_STRIPE_LIVE_MODE !== "1") ||
+        (env.OBI_STRIPE_SECRET_KEY.startsWith("sk_test_") && env.OBI_STRIPE_REQUIRE_LIVE === "1"))
+      return { status: 503, body: { error: "Stripe bulk checkout is temporarily unavailable. Please choose Paystack or contact support." } };
     const price = computePrice(pricing.USD.minor, discount);
     if (!price)
       return {
