@@ -14,7 +14,7 @@
   const params = new URLSearchParams(location.search);
   const next = params.get("next");
   const seat = params.get("seat");
-  const destinations = { checkout: "/?checkout=continue#edition", "bulk-redeem": "bulk-/redeem", bulk: "/bulk", "bulk-confirmation": "/bulk-confirmation" };
+  const destinations = { checkout: "/?checkout=continue#edition", "bulk-redeem": "/bulk-redeem", bulk: "/bulk", "bulk-confirmation": "/bulk-confirmation" };
   let mode = "login";
 
   function setMode(nextMode) {
@@ -42,7 +42,7 @@
   function continueAfterSignIn(body) {
     if (body.token) localStorage.setItem("obi-ism.session-token", body.token);
     if (next === "bulk-redeem") {
-      location.assign("bulk-/redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
+      location.assign("/bulk-redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
       return;
     }
     if (Object.prototype.hasOwnProperty.call(destinations, next)) {
