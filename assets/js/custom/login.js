@@ -14,7 +14,7 @@
   const forgot = document.getElementById("forgot-password");
   const params = new URLSearchParams(location.search);
   const destinations = {
-    "bulk-redeem": "bulk-/redeem",
+    "bulk-redeem": "/bulk-redeem",
     bulk: "/bulk",
     "bulk-confirmation": "/bulk-confirmation",
     security: "/security",
@@ -76,7 +76,7 @@
         ? localStorage.getItem("obi-ism.local-pending-paystack")
         : "";
       if (next === "bulk-redeem") {
-        location.assign("bulk-/redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
+        location.assign("/bulk-redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
         return;
       }
       if (Object.prototype.hasOwnProperty.call(destinations, next)) {
