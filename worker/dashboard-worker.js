@@ -3,6 +3,7 @@ import { adConfig } from './api/src/ad-config.js';
 import { newsletterUnsubscribe, processNewsletterQueue } from './api/src/newsletters.js';
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
+import { requestGuide, unsubscribeGuide } from './api/src/guide-leads.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
 import { hashDeviceToken, same } from "./api/src/security.js";
 import { publicBlog } from './api/src/blog.js';
@@ -82,6 +83,7 @@ const RATE_LIMITS = {
   "register-email": { limit: 3, windowSeconds: 3600 },
   "register-phone": { limit: 3, windowSeconds: 3600 },
   "analytics-ip": { limit: 600, windowSeconds: 300 },
+  "guide-ip": { limit: 10, windowSeconds: 3600 },
   "checkout-ip": { limit: 15, windowSeconds: 3600 },
   "gift-redeem-ip": { limit: 20, windowSeconds: 3600 },
   "gift-redeem-code": { limit: 10, windowSeconds: 3600 },
@@ -283,7 +285,7 @@ async function consumeLimit(env, limitName, identity, nowSeconds = Math.floor(Da
     };
   } catch (error) {
     console.error("Rate limiter failed", error);
-    if (limitName.startsWith("bulk-short-"))
+    if (limitName.startsWith("bulk-short-") || limitName === "guide-ip")
       return { allowed: false, remaining: 0, retryAfter: 60, identityHash };
     return { allowed: true, remaining: config.limit, retryAfter: 0, identityHash };
   }
@@ -3299,6 +3301,19 @@ async function handleRequest(request, env) {
         "access-control-allow-headers": "content-type, authorization, x-obi-device-token",
       },
     });
+  if (path === "/api/guide/unsubscribe" || path === "/api/guide/request") {
+    if (path === "/api/guide/request") {
+      try {
+        await env.OBI_DB.prepare("CREATE TABLE IF NOT EXISTS request_limits (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL)").run();
+      } catch { return reply({ error: "Guide email is temporarily unavailable. Please read the guide online." }, request, { status: 503 }); }
+      const limit = await consumeLimit(env, "guide-ip", clientIp(request));
+      if (!limit.allowed) return reply({ error: "Too many requests. Please try again later." }, request, { status: 429 });
+    }
+    const response = path === "/api/guide/request" ? await requestGuide(request, env) : await unsubscribeGuide(request, env);
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(cors(request))) headers.set(key, value);
+    return new Response(response.body, { status: response.status, headers });
+  }
   if (path === "/api/metrics/events") {
     const limit = await consumeLimit(env, "analytics-ip", clientIp(request));
     if (!limit.allowed) return json({ error: "Too many requests" }, { status: 429 });

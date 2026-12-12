@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
 import worker from '../dashboard-worker.js';
+import { analyticsSummary } from '../api/src/analytics.js';
 function database(){const raw=new DatabaseSync(':memory:');return {raw,exec:async sql=>raw.exec(sql),prepare(sql){const q={args:[],bind(...args){q.args=args;return q},first:async()=>raw.prepare(sql).get(...q.args)||null,all:async()=>({results:raw.prepare(sql).all(...q.args)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...q.args).changes)}})};return q}}}
 const request=(path,init={})=>new Request('https://readobiism.com'+path,init);
 test('daily analytics counts views and checkout stages without storing personal details',async t=>{
@@ -33,6 +34,30 @@ test('daily analytics counts views and checkout stages without storing personal 
  assert.equal(result.funnel.find(x=>x.event==='checkout_invalid_email').mode,'gift');
  assert.equal(JSON.stringify(result).includes('aaaaaaaa'),false);
  assert.equal(JSON.stringify(result).includes('reader@example.com'),false);
+ assert.equal(result.attribution.find(x=>x.source==='unknown'&&x.event==='page_view').total,2);
+});
+test('sales analytics records only an approved broad source and respects privacy signals',async()=>{
+ const source=await readFile(new URL('../../assets/js/custom/analytics-funnel-20261206.js',import.meta.url),'utf8'),records=[];
+ const session=new Map();const sessionStorage={getItem:k=>session.get(k)||null,setItem:(k,v)=>session.set(k,v)};
+ const localStorage={getItem:()=>null,setItem(){}};const crypto={getRandomValues:a=>{a.fill(3);return a}};
+ const context={window:{crypto},crypto,localStorage,sessionStorage,document:{referrer:''},location:{pathname:'/sales.html',search:'?utm_source=facebook&utm_campaign=reader@example.com'},navigator:{},URLSearchParams,URL,Date,Uint8Array,Array,JSON,fetch:(url,options)=>{records.push(JSON.parse(options.body));return Promise.resolve()}};
+ vm.runInNewContext(source,context);assert.equal(records[0].page,'sales');assert.equal(records[0].source,'meta');assert.equal(JSON.stringify(records).includes('reader@example.com'),false);
+ context.window.OBI_ANALYTICS.track('preface_view');assert.equal(records[1].source,'meta');
+ const silent={...context,window:{crypto},navigator:{globalPrivacyControl:true}};vm.runInNewContext(source,silent);silent.window.OBI_ANALYTICS.track('page_view');assert.equal(records.length,2);
+});
+test('recorded order totals count one bulk payment and its copies without counting grants twice',async t=>{
+ t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-12T12:00:00Z')});
+ const db=database();
+ db.raw.exec(`CREATE TABLE purchases(checkout_session_id TEXT, payment_intent_id TEXT, amount_cents INTEGER, currency TEXT, status TEXT, granted_at TEXT);
+ CREATE TABLE bulk_orders(quantity INTEGER,total_minor INTEGER,currency TEXT,status TEXT,paid_at TEXT);
+ INSERT INTO purchases VALUES('obi_sale',NULL,699500,'NGN','active','2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('cs_live_gift',NULL,999,'USD','active','2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('cs_promo_review',NULL,999,'USD','active','2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('obi_localtest',NULL,699500,'NGN','active','2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('obi_seat','bulk-seat:123',0,'NGN','active','2026-12-11T12:00:00Z');
+ INSERT INTO bulk_orders VALUES(10,6995000,'NGN','paid','2026-12-11T12:00:00Z');`);
+ const result=await (await analyticsSummary({OBI_DB:db})).json();
+ assert.deepEqual(result.recordedOrders.map(x=>[x.currency,x.status,x.orders,x.copies,x.amount_minor]),[['NGN','active',1,1,699500],['NGN','paid',1,10,6995000],['USD','active',1,1,999]]);
 });
 test('browser analytics drops query strings and respects privacy signals',async()=>{
  const source=await readFile(new URL('../../assets/js/custom/analytics-20261123.js',import.meta.url),'utf8'),records=[];

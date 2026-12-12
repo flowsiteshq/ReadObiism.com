@@ -17,6 +17,7 @@
     try {
       const path = sessionStorage.getItem("obi-ism.checkout-return") || "";
       if (/^\/api\/blog\/post\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)) return path + "?checkout=continue#edition";
+      if (/^\/sales(?:\.html)?\/?$/.test(path)) return path + "?checkout=continue#edition";
     } catch { /* Continue at the landing page if session storage is unavailable. */ }
     return "/?checkout=continue#edition";
   };

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,15 @@ const rootExtensions = new Set(['.html', '.ico', '.png', '.svg', '.webp', '.jpg'
 const forbidden = /(?:^\.|\.map$|\.(?:php|sql|sqlite|db|pem|key|p12|pfx|log|bak)$)/i;
 
 if (!existsSync(join(root, 'index.html'))) throw new Error('Website index.html is missing.');
+const salesFile = join(root, 'sales.html');
+if (existsSync(salesFile)) {
+  const home = readFileSync(join(root, 'index.html'), 'utf8');
+  const sales = readFileSync(salesFile, 'utf8');
+  for (const id of ['preface', 'edition']) {
+    const section = home.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0];
+    if (!section || !sales.includes(section)) throw new Error(`Sales page ${id} is out of sync. Run node scripts/sync-sales-sections.mjs before building.`);
+  }
+}
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 for (const entry of readdirSync(root, { withFileTypes: true })) {

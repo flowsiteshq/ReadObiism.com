@@ -271,10 +271,11 @@
     resetButton();
   };
   void refreshPaystackQuote();
-  apiFetch("/api/pricing", { cache: "no-store" })
-    .then((response) => response.ok ? response.json() : null)
-    .then((data) => { if (data) applyPricing(data); })
-    .catch(() => {});
+  const refreshPricing = () => apiFetch("/api/pricing", { cache: "no-store" })
+    .then((response) => { if (!response.ok) throw new Error('Pricing unavailable'); return response.json(); })
+    .then((data) => { applyPricing(data); return data; });
+  window.OBI_REFRESH_PRICING = refreshPricing;
+  void refreshPricing().catch(() => {});
   apiFetch("/api/features", { cache: "no-store" })
     .then((response) => response.ok ? response.json() : null)
     .then((data) => { if (data) applyFeatures(data); })
@@ -290,7 +291,7 @@
   const saveDraftAndSignIn = () => {
     try {
       sessionStorage.setItem("obi-ism.checkout-draft", JSON.stringify({ startedAt: Date.now(), mode: purchaseMode, currency, email: email.value.trim(), readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
-      if (/^\/api\/blog\/post\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(location.pathname)) {
+      if (/^\/api\/blog\/post\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(location.pathname) || /^\/sales(?:\.html)?\/?$/.test(location.pathname)) {
         sessionStorage.setItem("obi-ism.checkout-return", location.pathname);
       } else {
         sessionStorage.removeItem("obi-ism.checkout-return");

@@ -8,6 +8,17 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
   "'": "&#39;",
 })[character]);
 
+export function decisionGuideEmail({ name, unsubscribe }) {
+  const subject = 'Your OBI-ISM guide to thoughtful decisions';
+  const intro = name ? `Hello ${name}, here is the guide you requested.` : 'Here is the guide you requested.';
+  const footerHtml = unsubscribe ? `<p style="font-size:12px;color:#746c5f">You also chose to receive OBI-ISM updates. <a href="${escapeHtml(unsubscribe)}">Unsubscribe</a> at any time.</p>` : '';
+  return {
+    subject,
+    html: emailShell({ subject, preheader: 'Seven questions for making better decisions.', eyebrow: 'A GIFT FOR YOUR JOURNEY', title: 'Seven questions to consider.', intro, ctaLabel: 'READ YOUR GUIDE', ctaUrl: 'https://readobiism.com/guide.html', footerNote: 'You received this email because you requested the OBI-ISM guide.', footerHtml }),
+    text: `${intro}\n\nRead your guide: https://readobiism.com/guide.html${unsubscribe ? `\n\nUnsubscribe from updates: ${unsubscribe}` : ''}`,
+  };
+}
+
 function emailShell({
   subject,
   preheader,
