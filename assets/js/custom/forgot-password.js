@@ -100,6 +100,7 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not reset the password.");
       if (data.token) localStorage.setItem("obi-ism.session-token", data.token);
+      else localStorage.removeItem("obi-ism.session-token");
       setMessage(resetMessage, "Password updated. Signing you in...");
       notify("Password updated.", "success");
       const next = params.get("next") === "checkout"

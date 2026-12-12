@@ -5,7 +5,7 @@ import vm from 'node:vm';
 
 const loginSource=await readFile(new URL('../../assets/js/custom/login-bulk-fix-20261211.js',import.meta.url),'utf8');
 const forgotSource=await readFile(new URL('../../assets/js/custom/forgot-password.js',import.meta.url),'utf8');
-const storage=()=>{const data=new Map();return {getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,String(value))}};
+const storage=()=>{const data=new Map();return {getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,String(value)),removeItem:key=>data.delete(key)}};
 function elements(){const map=new Map();const get=id=>{if(!map.has(id))map.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},classList:{toggle(){}},addEventListener(name,handler){this.events[name]=handler},focus(){},requestSubmit(){return this.events.submit?.({preventDefault(){}})}});return map.get(id)};return {get,map}}
 
 test('checkout sign-up pre-fills the receipt email and offers sign-in for an existing account',async()=>{
@@ -15,6 +15,15 @@ test('checkout sign-up pre-fills the receipt email and offers sign-in for an exi
  vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage,localStorage:storage(),URLSearchParams,Date,JSON,String,Boolean,console});
  assert.equal(el.get('identifier').value,'buyer@example.test');el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
  assert.match(el.get('message').textContent,/Sign in to continue/);assert.equal(el.get('heading').textContent,'Welcome back.');assert.equal(el.get('forgot-password').href,'/forgot-password?next=checkout');
+});
+
+test('cookie-based sign-in removes a stale browser token before opening the reader',async()=>{
+ const el=elements(),localStorage=storage(),assigned=[];localStorage.setItem('obi-ism.session-token','expired-token');
+ const location={search:'',hostname:'readobiism.com',port:'',assign:value=>assigned.push(value)};
+ const window={OBI_API:{fetch:async()=>({ok:true,status:200,json:async()=>({account:{email:'reader@example.test'},access:true,sessionId:'obi_abcdefghijklmnop'})})}};
+ vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage:storage(),localStorage,URLSearchParams,Date,JSON,String,Boolean,console});
+ el.get('identifier').value='reader@example.test';el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
+ assert.equal(localStorage.getItem('obi-ism.session-token'),null);assert.deepEqual(assigned,['/reader?session_id=obi_abcdefghijklmnop']);
 });
 
 test('password reset continues to the edition without asking for another sign-in',async()=>{
