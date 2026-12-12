@@ -85,7 +85,7 @@ export async function sendPasswordReset(env, account, { localTest = false } = {}
 
   const message = passwordResetEmail({
     code,
-    link: `${publicOrigin(env)}/forgot-password?email=${encodeURIComponent(account.email)}`,
+    link: `${publicOrigin(env)}/forgot-password?email=${encodeURIComponent(account.email)}#code=${code}`,
     email: account.email,
   });
   try {

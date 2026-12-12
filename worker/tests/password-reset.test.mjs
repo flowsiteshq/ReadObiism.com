@@ -217,6 +217,8 @@ test('admin can send reset email or create temporary password', async () => {
     const emailReset = await worker.fetch(jsonReq('https://readobiism.com/api/admin/readers/password-reset', { account_id: account.id, mode: 'email' }, { headers: { origin: 'https://readobiism.com', cookie } }), env);
     assert.equal(emailReset.status, 200, await emailReset.clone().text());
     assert.ok(calls.some((c) => c.url.includes('api.resend.com') && c.body?.subject?.includes('Reset')), 'reset email should be sent');
+    const resetEmail=calls.find(c=>c.body?.subject?.includes('Reset')).body;
+    assert.match(resetEmail.text,/\/forgot-password\?email=.*#code=\d{8}/);
 
     const temp = await worker.fetch(jsonReq('https://readobiism.com/api/admin/readers/password-reset', { account_id: account.id, mode: 'temporary' }, { headers: { origin: 'https://readobiism.com', cookie } }), env);
     assert.equal(temp.status, 200, await temp.clone().text());

@@ -5,28 +5,26 @@
 OBI-ISM is a **one-device, one-reader licence** per purchase.
 
 - The buyer starts checkout in a browser. That browser creates a high-entropy device token in `localStorage` under `obi-ism.reader-device.<purchase reference>`.
-- The Worker stores only a SHA-256 hash of that token in `reader_devices`. The raw token never leaves the browser.
+- The browser sends the token to the Worker over HTTPS; `reader_devices` stores its SHA-256 hash.
 - The first successful claim binds the purchase to that device hash.
 - `/api/reader` and narration requests must present the same device token and an active purchase.
 - A different browser or device gets `409` and is offered the transfer screen.
 
 ## Transfer requirements
 
-Moving an edition to a new device requires all of the following:
+Moving an edition to a new device requires:
 
 1. A signed-in account that owns the purchase (buyer or redeemed gift recipient).
-2. The **account password** re-entered on the transfer screen.
-3. A fresh 8-digit code sent to the account email.
-4. A valid new-device token.
-5. Transfers are free during the configured number of days after purchase (default 3 days); afterward each transfer costs NGN 3,995 or USD 4.99, plus any enabled Paystack charge shown before payment.
-6. Administrators can change the free period in Payment settings. Changes apply to existing and new purchases.
+2. An explicit move action and a valid new-device token. A second password or email code is not required.
+3. Transfers are free during the configured number of days after purchase (default 3 days); afterward each transfer costs NGN 3,995 or USD 4.99, plus any enabled Paystack charge shown before payment.
+4. Administrators can change the free period in Payment settings. Changes apply to existing and new purchases.
 
 On success:
 
 - `reader_devices.device_hash` is replaced with the new device hash.
 - The old device immediately fails the device check.
 - A row is written to `device_transfer_audit`, including the old/new hashes and audit metadata.
-- The account email receives a “Your OBI-ISM edition was moved” notice.
+- For free moves, a notice is sent when email delivery is configured; a delivery failure does not block reading.
 
 ## What is recorded (and what is not)
 
@@ -65,22 +63,17 @@ Reader value features are tied to the licensed copy: a personal certificate with
 
 ## Why credentials sharing cannot be fully prevented
 
-If the owner gives another person:
-
-- the account email and password, and
-- access to the account email inbox (for the transfer code),
-
-that person can move the edition. The system cannot distinguish a legitimate owner from someone the owner deliberately authorised.
+Anyone with the owner's account credentials or an active authenticated session can move the edition. The system cannot distinguish a legitimate owner from someone the owner deliberately authorised. Readers should keep account credentials private.
 
 The controls above make sharing inconvenient and auditable. They do **not** make it impossible.
 
 ## Recommended next steps
 
-1. **Add passkeys/WebAuthn** for account login and as a second factor for transfers. This is the strongest practical device binding for a web app.
+1. **Add passkeys/WebAuthn** as an optional simpler account sign-in method.
 2. **Add optional TOTP 2FA** for accounts, especially administrator and high-value reader accounts.
 3. **Add a support override** for the 7-day/3-transfer limits, with an audit reason.
 4. **Add a visible “signed-in devices” page** so readers can see and revoke sessions.
-5. **Add account recovery** with a verified email and recovery codes; password reset is not implemented yet.
+5. Improve recovery for phone-only accounts; email accounts can already reset their password with a recovery code.
 6. **Consider a forensic watermark** (session-specific dot pattern or invisible text) if piracy becomes a serious issue.
 7. **Do not add hard IP binding.** Use IP/country only to trigger step-up verification and support review.
 

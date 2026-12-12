@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+
+const loginSource=await readFile(new URL('../../assets/js/custom/login-bulk-fix-20261211.js',import.meta.url),'utf8');
+const forgotSource=await readFile(new URL('../../assets/js/custom/forgot-password.js',import.meta.url),'utf8');
+const storage=()=>{const data=new Map();return {getItem:key=>data.get(key)||null,setItem:(key,value)=>data.set(key,String(value))}};
+function elements(){const map=new Map();const get=id=>{if(!map.has(id))map.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},classList:{toggle(){}},addEventListener(name,handler){this.events[name]=handler},focus(){},requestSubmit(){return this.events.submit?.({preventDefault(){}})}});return map.get(id)};return {get,map}}
+
+test('checkout sign-up pre-fills the receipt email and offers sign-in for an existing account',async()=>{
+ const el=elements(),sessionStorage=storage();sessionStorage.setItem('obi-ism.checkout-draft',JSON.stringify({email:'buyer@example.test',startedAt:Date.now()}));
+ const location={search:'?next=checkout',hostname:'readobiism.com',port:'',assign(){}};
+ const window={OBI_API:{fetch:async()=>({ok:false,status:409,json:async()=>({error:'An account already exists for this email. Sign in instead.'})})}};
+ vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage,localStorage:storage(),URLSearchParams,Date,JSON,String,Boolean,console});
+ assert.equal(el.get('identifier').value,'buyer@example.test');el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
+ assert.match(el.get('message').textContent,/Sign in to continue/);assert.equal(el.get('heading').textContent,'Welcome back.');assert.equal(el.get('forgot-password').href,'/forgot-password?next=checkout');
+});
+
+test('password reset continues to the edition without asking for another sign-in',async()=>{
+ const el=elements(),assigned=[],calls=[];const location={search:'',assign:value=>assigned.push(value)};
+ const window={OBI_API:{fetch:async(path)=>{calls.push(path);return {ok:true,json:async()=>path.endsWith('/forgot')?{}:{ok:true,access:false}}}},OBI_TOAST:{show(){}}};
+ vm.runInNewContext(forgotSource,{window,document:{getElementById:el.get},location,localStorage:storage(),URLSearchParams,setTimeout:fn=>fn(),console});
+ el.get('email').value='buyer@example.test';await el.get('forgot-form').events.submit({preventDefault(){}});el.get('code').value='12345678';el.get('new-password').value='new-password';el.get('confirm-password').value='new-password';await el.get('reset-form').events.submit({preventDefault(){}});
+ assert.deepEqual(calls,['/api/account/password/forgot','/api/account/password/reset']);assert.deepEqual(assigned,['/#edition']);
+});
+
+test('reset email link fills the code and removes it from the address bar',()=>{
+ const el=elements(),changes=[];const location={search:'?email=reader%40example.test',hash:'#code=12345678',pathname:'/forgot-password',assign(){}};
+ const window={OBI_API:{fetch:async()=>{}},OBI_TOAST:{show(){}}};
+ vm.runInNewContext(forgotSource,{window,document:{getElementById:el.get},location,history:{state:null,replaceState(_state,_title,url){changes.push(url)}},localStorage:storage(),URLSearchParams,setTimeout,console});
+ assert.equal(el.get('code').value,'12345678');assert.equal(el.get('reset-form').hidden,false);assert.deepEqual(changes,['/forgot-password']);assert.match(el.get('sub').textContent,/code is ready/i);
+});

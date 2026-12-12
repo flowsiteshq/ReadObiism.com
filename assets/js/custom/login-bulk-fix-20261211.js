@@ -12,11 +12,14 @@
   const identifier = document.getElementById("identifier");
   const password = document.getElementById("password");
   const forgot = document.getElementById("forgot-password");
+  const checkoutLink = document.getElementById("checkout-link");
+  const supportLink = document.getElementById("account-support-link");
   const params = new URLSearchParams(location.search);
   const destinations = {
     "bulk-redeem": "/bulk-redeem",
     bulk: "/bulk",
     "bulk-confirmation": "/bulk-confirmation",
+    reader: "/reader",
     security: "/security",
     checkout: window.OBI_API.checkoutDestination?.() || "/?checkout=continue#edition",
   };
@@ -28,12 +31,14 @@
     create.classList.toggle("active", creating);
     heading.textContent = creating ? "Create your account." : "Welcome back.";
     sub.textContent = creating
-      ? "Create an account before purchase so your edition can be restored securely. Your password is stored as a one-way hash."
-      : "Sign in to continue to your protected edition. Your account remembers your access; your original device remains the only authorized reader.";
+      ? "Create an account to purchase and return to your edition."
+      : "Sign in to continue reading your edition.";
     submit.innerHTML = creating ? `CREATE ACCOUNT ${ARROW}` : `SIGN IN ${ARROW}`;
     password.autocomplete = creating ? "new-password" : "current-password";
     if (forgot) forgot.hidden = creating;
     message.textContent = "";
+    if (checkoutLink) checkoutLink.hidden = true;
+    if (supportLink) supportLink.hidden = true;
   };
 
   sign.onclick = () => setMode("login");
@@ -65,6 +70,12 @@
         body: JSON.stringify(payload),
       });
       const body = await response.json().catch(() => ({}));
+      if (!response.ok && response.status === 409 && mode === "register" && /account already exists/i.test(body.error || "")) {
+        setMode("login");
+        message.textContent = "An account already exists for this email. Sign in to continue.";
+        password.focus();
+        return;
+      }
       if (!response.ok) throw new Error(body.error || "We could not complete that request.");
       if (!body.account || (!body.account.email && !body.account.phone)) {
         throw new Error("The sign-in service returned an invalid response. Please try again.");
@@ -78,6 +89,16 @@
       if (next === "bulk-redeem") {
         location.assign("/bulk-redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
         return;
+      }
+      if (next === "reader" && !body.access) {
+        let pendingReader = "";
+        try { pendingReader = sessionStorage.getItem("obi-ism.reader-return") || ""; } catch { /* No pending payment return. */ }
+        if (!/^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(pendingReader)) {
+          message.textContent = "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
+          if (checkoutLink) checkoutLink.hidden = false;
+          if (supportLink) supportLink.hidden = false;
+          return;
+        }
       }
       if (Object.prototype.hasOwnProperty.call(destinations, next)) {
         location.assign(destinations[next]);
@@ -95,7 +116,11 @@
         location.assign(`/reader?session_id=${encodeURIComponent(pending)}`);
         return;
       }
-      message.textContent = "Signed in, but no active edition was found for this account. Return to the website to complete checkout.";
+      message.textContent = mode === "register"
+        ? "Your account is ready. Get the edition to start reading."
+        : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
+      if (checkoutLink) checkoutLink.hidden = false;
+      if (supportLink && mode === "login") supportLink.hidden = false;
     } catch (error) {
       message.textContent = error instanceof TypeError
         ? "Cannot reach the sign-in service. Please try again."
@@ -106,5 +131,12 @@
     }
   };
 
+  if (forgot && params.get("next") === "checkout") forgot.href = "/forgot-password?next=checkout";
+  if (params.get("next") === "checkout" && !identifier.value) {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem("obi-ism.checkout-draft") || "null");
+      if (draft && Date.now() - Number(draft.startedAt) < 15 * 60 * 1000 && /^\S+@\S+\.\S+$/.test(draft.email || "")) identifier.value = draft.email;
+    } catch { /* The reader can enter their details normally. */ }
+  }
   setMode(params.get("next") === "checkout" ? "register" : "login");
 })();

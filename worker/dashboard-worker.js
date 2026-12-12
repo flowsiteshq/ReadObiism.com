@@ -806,18 +806,12 @@ async function registerAccount(request, env) {
     ),
   ]);
   const purchase = await accountPurchase(env, email);
-  let verification = { sent: false };
-  try {
-    verification = await sendAccountVerification(env, { id, email });
-  } catch (error) {
-    console.error("Registration verification email failed", error);
-  }
   return reply(
     {
       account: { email, email_verified: false },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
-      verification_sent: Boolean(verification.sent),
+      verification_sent: false,
       ...(usesBearerAuth(request) ? { token } : {}),
     },
     request,
@@ -2309,8 +2303,8 @@ async function claimBulkOrderEndpoint(request, env) {
   return reply(result.body, request, { status: result.status });
 }
 
-// A transfer requires both an authenticated account and a fresh code sent to
-// the purchaser (or redeemed gift recipient). No device token leaves the server.
+// Ownership is checked against the purchaser or redeemed gift recipient.
+// Legacy clients can still complete the older email-code transfer flow.
 async function transferOwner(env, sessionId, email) {
   return env.OBI_DB.prepare(
     "SELECT p.checkout_session_id,p.granted_at,p.expires_at FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id WHERE p.checkout_session_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?) AND ((g.checkout_session_id IS NULL AND p.purchaser_email=?) OR (g.status='redeemed' AND g.recipient_email=?))",
@@ -2333,6 +2327,55 @@ function transferOriginAllowed(request) {
     sameLocalOrigin ||
     (origin === "http://127.0.0.1:8787" && url.hostname === "127.0.0.1")
   );
+}
+
+// A signed-in owner can move their own edition without another password or
+// email challenge. The existing one-device and transfer-price rules still apply.
+async function directDeviceTransfer(request, env) {
+  const origin = request.headers.get('origin');
+  if (!transferOriginAllowed(request) || (!origin && !bearerToken(request)) ||
+      !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json'))
+    return reply({ error: 'Request origin is not allowed.' }, request, { status: 403 });
+  if (!(await isFeatureEnabled(env, 'device_transfer')))
+    return reply({ error: 'Device transfers are temporarily unavailable.' }, request, { status: 503 });
+  const account = await accountFromRequest(request, env);
+  if (!account) return reply({ error: 'Please sign in before moving your edition.' }, request, { status: 401 });
+  const body = await request.json().catch(() => ({}));
+  if (!validSessionId(body.session_id) || !validDeviceToken(body.device_token) || !['quote','move'].includes(body.action))
+    return reply({ error: 'Invalid transfer request.' }, request, { status: 400 });
+  const purchase = await transferOwner(env, body.session_id, account.email);
+  if (!purchase) return reply({ error: 'No active edition was found for this account.' }, request, { status: 403 });
+  const purchasedAt = Date.parse(purchase.granted_at);
+  if (!Number.isFinite(purchasedAt)) return reply({ error: 'The purchase date could not be verified. Please contact support.' }, request, { status: 409 });
+  const device = await env.OBI_DB.prepare('SELECT device_hash FROM reader_devices WHERE checkout_session_id=?').bind(body.session_id).first();
+  const targetHash = await hashDeviceToken(body.device_token);
+  if (!device || ['UNBOUND','UNBOUND_ACCOUNT'].includes(device.device_hash) || same(device.device_hash, targetHash))
+    return reply({ access: true, message: 'Your edition is ready to open.' }, request);
+  const freeDays = await getTransferFreeDays(env);
+  const paymentRequired = Date.now() >= purchasedAt + freeDays * 86400000;
+  if (body.action === 'quote') {
+    return reply({ paymentRequired, prices: paymentRequired ? await transferQuote(env) : null,
+      receiptEmail: /@phone\.obiism\.local$/i.test(account.email) ? '' : account.email }, request);
+  }
+  const limited = await enforceLimit(request, env, 'transfer', 'transfer-auth', account.id);
+  if (limited) return limited;
+  const challenge = { id: `transfer_${await randomToken(24)}`, account_id: account.id,
+    checkout_session_id: body.session_id, old_device_hash: device.device_hash, new_device_hash: targetHash };
+  if (!paymentRequired) return applyFreeDeviceTransfer(request, env, account, challenge);
+  if (!body.currency) return reply({ error: 'The transfer terms changed. Please review the amount before continuing.', code: 'transfer_policy_changed' }, request, { status: 409 });
+  // The payment table links to a challenge. This consumed internal record is
+  // not an email code and cannot be used with the legacy confirmation route.
+  const now = new Date();
+  await env.OBI_DB.prepare('INSERT INTO device_transfer_challenges (id,account_id,checkout_session_id,old_device_hash,new_device_hash,code_hash,created_at,expires_at,consumed_at) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(challenge.id, account.id, body.session_id, challenge.old_device_hash, targetHash,
+      await hashDeviceToken(challenge.id + ':' + await randomToken(32)), now.toISOString(),
+      new Date(now.getTime() + 600000).toISOString(), now.toISOString()).run();
+  const requestUrl = new URL(request.url);
+  const local = requestUrl.protocol === 'http:' && ['127.0.0.1','localhost'].includes(requestUrl.hostname);
+  const key = String(body.currency || '').toUpperCase() === 'NGN' ? env.PAYSTACK_SECRET_KEY : env.OBI_STRIPE_SECRET_KEY;
+  const paymentOrigin = local && key?.startsWith('sk_test_') ? 'http://127.0.0.1:5514' : publicOrigin(env);
+  const payment = await startTransferPayment(env, request, account, challenge, body, paymentOrigin);
+  return reply(payment.body, request, { status: payment.status });
 }
 
 async function startDeviceTransfer(request, env) {
@@ -2549,6 +2592,11 @@ async function confirmDeviceTransfer(request, env) {
     .first();
   if (!consumed)
     return reply({ error: "This code has already been used." }, request, { status: 409 });
+  return applyFreeDeviceTransfer(request, env, account, challenge);
+}
+
+async function applyFreeDeviceTransfer(request, env, account, challenge) {
+  const now = new Date().toISOString();
   const metadataJson = JSON.stringify(await requestDeviceMetadata(request));
   await ensureTransferPayments(env);
   const auditId = `audit_${await randomToken(18)}`;
@@ -3362,6 +3410,8 @@ async function handleRequest(request, env) {
   if (path === "/api/reader/claim" && request.method === "POST") return claimReader(request, env);
   if (path === "/api/reader/transfer/start" && request.method === "POST")
     return startDeviceTransfer(request, env);
+  if (path === "/api/reader/transfer/direct" && request.method === "POST")
+    return directDeviceTransfer(request, env);
   if (path === "/api/reader/transfer/confirm" && request.method === "POST")
     return confirmDeviceTransfer(request, env);
   if (path === "/api/reader/transfer/payment/complete" && request.method === "POST")

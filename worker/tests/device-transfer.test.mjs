@@ -108,6 +108,61 @@ test('device transfer requires the account password and sends a code', async () 
 });
 
 const localReq=(path,token,body)=>new Request('http://127.0.0.1:8799'+path,{method:'POST',headers:{origin:'http://127.0.0.1:8799','content-type':'application/json',authorization:'Bearer '+token},body:JSON.stringify(body)});
+test('signed-in owner moves a free edition without another password or email code',async()=>{
+ const db=database(),env={OBI_DB:db},seeded=await seed(env),token='new-device-token-1234567890';
+ db.raw.prepare('UPDATE purchases SET granted_at=? WHERE checkout_session_id=?').run(new Date(Date.now()-3600000).toISOString(),seeded.sessionId);
+ const args={session_id:seeded.sessionId,device_token:token};
+ const quote=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'quote'}),env);assert.equal(quote.status,200);assert.equal((await quote.json()).paymentRequired,false);
+ const moved=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'move'}),env);assert.equal(moved.status,200,await moved.clone().text());
+ assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(token));
+ assert.equal(db.raw.prepare('SELECT count(*) n FROM device_transfer_challenges').get().n,0);
+ assert.equal(db.raw.prepare('SELECT count(*) n FROM device_transfer_audit').get().n,1);
+});
+test('direct transfer requires the signed-in owner and blocks foreign origins',async()=>{
+ const db=database(),env={OBI_DB:db},seeded=await seed(env),now=new Date().toISOString();
+ const wrong='wrong-account-token';db.raw.prepare('INSERT INTO obi_accounts (id,email,password_hash,password_salt,email_verified,created_at,last_signed_in) VALUES (?,?,?,?,1,?,?)').run('acct_other','other@example.test','hash','salt',now,now);
+ db.raw.prepare('INSERT INTO obi_account_sessions VALUES (?,?,?,?)').run(await hashDeviceToken(wrong),'acct_other',now,new Date(Date.now()+86400000).toISOString());
+ const args={session_id:seeded.sessionId,device_token:'other-device-token-1234567890',action:'move'};
+ assert.equal((await worker.fetch(localReq('/api/reader/transfer/direct','',args),env)).status,401);
+ assert.equal((await worker.fetch(localReq('/api/reader/transfer/direct',wrong,args),env)).status,403);
+ const cross=new Request('https://readobiism.com/api/reader/transfer/direct',{method:'POST',headers:{origin:'https://attacker.example','content-type':'application/json',authorization:'Bearer '+seeded.sessionToken},body:JSON.stringify(args)});
+ assert.equal((await worker.fetch(cross,env)).status,403);
+ assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(seeded.oldDeviceToken));
+});
+test('direct paid transfer verifies Paystack before moving, without an email code',async()=>{
+ const db=database(),env={OBI_DB:db,PAYSTACK_SECRET_KEY:'sk_test_fixture'},seeded=await seed(env),token='paid-device-token-1234567890';
+ const original=globalThis.fetch;let tx,paid=false;
+ globalThis.fetch=async(url,init)=>{if(String(url).endsWith('/transaction/initialize')){tx=JSON.parse(init.body);return Response.json({status:true,data:{authorization_url:'https://checkout.paystack.com/example'}})}if(String(url).includes('/transaction/verify/'))return Response.json({status:true,data:{reference:tx.reference,status:paid?'success':'pending',domain:'test',currency:'NGN',amount:tx.amount,customer:{email:tx.email},metadata:tx.metadata}});throw Error('Unexpected request')};
+ try{const args={session_id:seeded.sessionId,device_token:token};const quoteResponse=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'quote'}),env);const quote=await quoteResponse.json();assert.equal(quote.paymentRequired,true);
+ const start=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'move',currency:'NGN',quoted_total_minor:quote.prices.NGN.total_minor}),env);assert.equal(start.status,200,await start.clone().text());const order=await start.json();
+ assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(seeded.oldDeviceToken));
+ const complete=()=>worker.fetch(localReq('/api/reader/transfer/payment/complete',seeded.sessionToken,{order_id:order.orderId,device_token:token}),env);assert.equal((await complete()).status,409);paid=true;assert.equal((await complete()).status,200);assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(token));
+ }finally{globalThis.fetch=original}
+});
+test('direct paid Stripe transfer verifies payment before moving',async()=>{
+ const db=database(),env={OBI_DB:db,OBI_STRIPE_SECRET_KEY:'sk_test_fixture'},seeded=await seed(env),token='stripe-direct-device-token-1234567890';let form,paid=false;const original=globalThis.fetch;
+ globalThis.fetch=async(_url,init)=>{if(init.method==='POST'){form=new URLSearchParams(init.body);return Response.json({id:'cs_test_1234567890123456',url:'https://checkout.stripe.com/c/pay/test'})}return Response.json({id:'cs_test_1234567890123456',status:paid?'complete':'open',payment_status:paid?'paid':'unpaid',livemode:false,currency:'usd',amount_total:499,customer_email:'reader@example.test',metadata:{product_sku:form.get('metadata[product_sku]'),transfer_order_id:form.get('metadata[transfer_order_id]')}})};
+ try{const args={session_id:seeded.sessionId,device_token:token};const quote=await (await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'quote'}),env)).json();const started=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'move',currency:'USD',quoted_total_minor:quote.prices.USD.total_minor}),env);assert.equal(started.status,200,await started.clone().text());const order=await started.json();const complete=()=>worker.fetch(localReq('/api/reader/transfer/payment/complete',seeded.sessionToken,{order_id:order.orderId,device_token:token}),env);assert.equal((await complete()).status,409);assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(seeded.oldDeviceToken));paid=true;assert.equal((await complete()).status,200);assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(token))}finally{globalThis.fetch=original}
+});
+test('phone-only account can move its own edition without an email challenge',async()=>{
+ const db=database(),env={OBI_DB:db},seeded=await seed(env),email='2348012345678@phone.obiism.local';
+ db.raw.prepare('UPDATE obi_accounts SET email=? WHERE id=?').run(email,'acct_transfer');db.raw.prepare('UPDATE purchases SET purchaser_email=?,granted_at=? WHERE checkout_session_id=?').run(email,new Date(Date.now()-3600000).toISOString(),seeded.sessionId);
+ const args={session_id:seeded.sessionId,device_token:'phone-device-token-1234567890',action:'move'};const result=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,args),env);assert.equal(result.status,200,await result.clone().text());assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(args.device_token));
+});
+test('phone account can use a real receipt email for a paid transfer',async()=>{
+ const db=database(),env={OBI_DB:db,PAYSTACK_SECRET_KEY:'sk_test_fixture'},seeded=await seed(env),email='2348012345678@phone.obiism.local';
+ db.raw.prepare('UPDATE obi_accounts SET email=? WHERE id=?').run(email,'acct_transfer');db.raw.prepare('UPDATE purchases SET purchaser_email=? WHERE checkout_session_id=?').run(email,seeded.sessionId);
+ const original=globalThis.fetch;let checkout;globalThis.fetch=async(_url,init)=>{checkout=JSON.parse(init.body);return Response.json({status:true,data:{authorization_url:'https://checkout.paystack.com/example'}})};
+ try{const args={session_id:seeded.sessionId,device_token:'phone-paid-device-token-1234567890'};const quote=await (await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'quote'}),env)).json();assert.equal(quote.paymentRequired,true);assert.equal(quote.receiptEmail,'');const response=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'move',currency:'NGN',receipt_email:'receipt@example.test',quoted_total_minor:quote.prices.NGN.total_minor}),env);assert.equal(response.status,200,await response.clone().text());assert.equal(checkout.email,'receipt@example.test')}finally{globalThis.fetch=original}
+});
+test('direct transfer requires renewed price approval if the free period changes',async()=>{
+ const db=database(),env={OBI_DB:db},seeded=await seed(env),now=new Date().toISOString();
+ db.raw.prepare('CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY,value TEXT NOT NULL,updated_at TEXT NOT NULL,updated_by TEXT)').run();db.raw.prepare('INSERT INTO site_settings VALUES (?,?,?,?)').run('transfer_free_days','7',now,'admin');
+ const args={session_id:seeded.sessionId,device_token:'policy-device-token-1234567890'};
+ assert.equal((await (await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'quote'}),env)).json()).paymentRequired,false);
+ db.raw.prepare("UPDATE site_settings SET value='0' WHERE key='transfer_free_days'").run();
+ const response=await worker.fetch(localReq('/api/reader/transfer/direct',seeded.sessionToken,{...args,action:'move'}),env);assert.equal(response.status,409);assert.equal((await response.json()).code,'transfer_policy_changed');assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices').get().device_hash,await hashDeviceToken(seeded.oldDeviceToken));
+});
 test('transfers are free within the configured period and paid afterward',async()=>{
  const db=database(),env={OBI_DB:db,OBI_LOCAL_TRANSFER_TEST:'1'},seeded=await seed(env);
  db.raw.prepare('UPDATE purchases SET granted_at=? WHERE checkout_session_id=?').run(new Date(Date.now()-71*3600000).toISOString(),seeded.sessionId);

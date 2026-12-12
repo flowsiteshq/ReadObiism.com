@@ -49,7 +49,7 @@ const register = (email) =>
     body: JSON.stringify({ email, password: "example-password-123" }),
   });
 
-test("registration sends a verification email when Resend is configured", async () => {
+test("registration signs the reader in without requiring an email verification code", async () => {
   const db = database();
   const env = {
     OBI_DB: db,
@@ -66,21 +66,12 @@ test("registration sends a verification email when Resend is configured", async 
     const response = await worker.fetch(register("new-reader@example.test"), env);
     assert.equal(response.status, 200, await response.clone().text());
     const body = await response.json();
-    assert.equal(body.verification_sent, true);
-    assert.equal(sent.url, "https://api.resend.com/emails");
-    assert.deepEqual(sent.body.to, ["new-reader@example.test"]);
-    assert.equal(sent.body.from, "OBI-ISM <no-reply@example.test>");
-    assert.equal(sent.body.reply_to, "admin@readobiism.com");
-    assert.equal(sent.body.subject, "Your OBI-ISM verification code");
-    assert.match(sent.body.text, /\d{8}/);
-    assert.match(sent.body.text, /\/verify-email/);
-    assert.match(sent.body.html, /\d{8}/);
-    assert.match(sent.body.html, /\/verify-email/);
-    assert.match(sent.body.html, /OBI-ISM/);
-    assert.deepEqual(sent.body.tags, [{ name: "type", value: "account-verification" }]);
+    assert.equal(body.verification_sent, false);
+    assert.equal(sent, null);
+    assert.match(response.headers.get('set-cookie') || '', /obiism_session=/);
     assert.equal(
       db.raw.prepare("SELECT count(*) n FROM account_verification_challenges").get().n,
-      1,
+      0,
     );
   } finally {
     globalThis.fetch = original;
