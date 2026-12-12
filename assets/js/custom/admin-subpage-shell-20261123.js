@@ -1,4 +1,13 @@
 (() => {
+  const newsletterLink = document.querySelector('.sidebar a[href="/admin/newsletters.html"]');
+  if (newsletterLink && !document.querySelector('.sidebar a[href="/admin/guide-contacts.html"]')) {
+    const link = document.createElement('a');
+    link.className = 'nav-link'; link.href = '/admin/guide-contacts.html';
+    const icon = document.createElement('span'); icon.className = 'nav-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = '✉';
+    link.append(icon, document.createTextNode(' Guide contacts'));
+    if (location.pathname === '/admin/guide-contacts.html') { link.classList.add('active'); link.setAttribute('aria-current', 'page'); }
+    newsletterLink.after(link);
+  }
   const menu = document.querySelector('.menu-button');
   const sidebar = document.getElementById('navigation');
   const backdrop = document.querySelector('.sidebar-backdrop');
