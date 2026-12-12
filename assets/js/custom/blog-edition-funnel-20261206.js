@@ -11,7 +11,7 @@
       if (!preface || !edition || !edition.querySelector("#buy-edition")) throw new Error("Could not load the edition.");
       container.replaceChildren(document.importNode(preface, true), document.importNode(edition, true));
       const script = document.createElement("script");
-      script.src = "/assets/js/custom/landing-checkout-funnel-20261206.js";
+      script.src = "/assets/js/custom/landing-checkout-funnel-20261206.js?v=20261212";
       script.onerror = () => {
         const status = document.getElementById("purchase-status");
         const button = document.getElementById("buy-edition");

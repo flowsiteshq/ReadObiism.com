@@ -11,8 +11,10 @@
   const message = document.getElementById("message");
   const resetMessage = document.getElementById("reset-message");
   const resetLabel = document.getElementById("reset-email-label");
+  const resend = document.getElementById("resend-code");
   const heading = document.getElementById("heading");
   const sub = document.getElementById("sub");
+  const params = new URLSearchParams(location.search);
   let email = "";
 
   const setMessage = (element, text) => {
@@ -27,7 +29,8 @@
     resetForm.hidden = false;
     heading.textContent = "Choose a new password.";
     sub.textContent = "Enter the 8-digit code from your email, then set a new password.";
-    resetLabel.textContent = "RESET CODE SENT TO " + email;
+    resetLabel.textContent = "CHECK " + email + " FOR A RESET CODE";
+    codeInput.value = "";
     setMessage(message, "");
     setMessage(resetMessage, notice);
     codeInput.focus();
@@ -42,6 +45,7 @@
     }
     setMessage(message, "");
     send.disabled = true;
+    if (resend) resend.disabled = true;
     send.textContent = "SENDING...";
     try {
       const response = await api("/api/account/password/forgot", {
@@ -64,6 +68,7 @@
       notify(error.message || "Could not send the reset code.", "error");
     } finally {
       send.disabled = false;
+      if (resend) resend.disabled = false;
       send.innerHTML = 'SEND RESET CODE <svg class="arrow-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M5 12h14"></path><path d="M12 5l7 7-7 7"></path></svg>';
     }
   });
@@ -97,9 +102,11 @@
       if (data.token) localStorage.setItem("obi-ism.session-token", data.token);
       setMessage(resetMessage, "Password updated. Signing you in...");
       notify("Password updated.", "success");
-      const next = data.access && data.sessionId
+      const next = params.get("next") === "checkout"
+        ? "/?checkout=continue#edition"
+        : data.access && data.sessionId
         ? `/reader?session_id=${encodeURIComponent(data.sessionId)}`
-        : "/login";
+        : "/#edition";
       setTimeout(() => location.assign(next), 900);
     } catch (error) {
       setMessage(resetMessage, error.message || "Could not reset the password.");
@@ -109,10 +116,22 @@
     }
   });
 
-  const params = new URLSearchParams(location.search);
+  resend?.addEventListener("click", () => {
+    emailInput.value = email;
+    emailForm.requestSubmit();
+  });
+
   const pending = (params.get("email") || "").trim().toLowerCase();
   if (validEmail(pending)) {
     emailInput.value = pending;
     showReset(pending, "Enter the code from your email. It expires in 10 minutes.");
+    const linkCode = new URLSearchParams((location.hash || "").replace(/^#/, "")).get("code");
+    if (/^\d{8}$/.test(linkCode || "")) {
+      codeInput.value = linkCode;
+      sub.textContent = "Your reset code is ready. Choose a new password to continue.";
+      setMessage(resetMessage, "Your reset link expires in 10 minutes.");
+      try { history.replaceState(history.state, "", location.pathname); } catch { /* The code remains usable if history is unavailable. */ }
+      newPassword.focus();
+    }
   }
 })();

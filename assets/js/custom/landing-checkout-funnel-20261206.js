@@ -167,7 +167,7 @@
 
     const emailAddress = data.phone || data.email || "your account";
     const accountEmail = String(data.email || "");
-    if (email && !email.value && !/^phone_[a-f0-9]+@phone\.obiism\.local$/i.test(accountEmail)) {
+    if (email && !email.value && !/@phone\.obiism\.local$/i.test(accountEmail)) {
       email.value = accountEmail;
     }
     if (data.access) {
@@ -192,7 +192,7 @@
       }
     } else {
       if (accountLink) accountLink.textContent = "MY ACCOUNT";
-      if (accountLink) accountLink.href = "/verify-email";
+      if (accountLink) accountLink.href = "/security";
       if (accountLink) accountLink.title = `Signed in as ${emailAddress}`;
       if (note) {
         note.hidden = false;
