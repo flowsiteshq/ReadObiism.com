@@ -81,6 +81,7 @@
         throw new Error("The sign-in service returned an invalid response. Please try again.");
       }
       if (body.token) localStorage.setItem("obi-ism.session-token", body.token);
+      else localStorage.removeItem("obi-ism.session-token");
       const next = params.get("next");
       const seat = params.get("seat");
       const pending = location.hostname === "127.0.0.1" && location.port === "5514"

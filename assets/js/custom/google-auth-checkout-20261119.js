@@ -13,6 +13,7 @@
 
   function continueAfterSignIn(body) {
     if (body.token) localStorage.setItem("obi-ism.session-token", body.token);
+    else localStorage.removeItem("obi-ism.session-token");
     if (next === "bulk-redeem") {
       location.assign("/bulk-redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
       return;
