@@ -4,6 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
+let transferEnabled = true;
 const mock = createServer((request, response) => {
   response.setHeader('access-control-allow-origin', 'http://127.0.0.1:18080');
   response.setHeader('access-control-allow-credentials', 'true');
@@ -14,7 +15,7 @@ const mock = createServer((request, response) => {
   const routes = {
     '/api/pricing': { NGN: { amount: 6995, formatted: '₦6,995' }, USD: { amount: 9.99, formatted: '$9.99' }, accessDays: 365, transferFreeDays: 3 },
     '/api/paystack/quote?quantity=1': { unit_minor: 699500, subtotal_minor: 699500, fee_minor: 0, total_minor: 699500 },
-    '/api/features': { features: { single_purchase: true, gift_purchase: true } },
+    '/api/features': { features: { single_purchase: true, gift_purchase: true, device_transfer: transferEnabled } },
     '/api/account/access': { authenticated: false },
   };
   response.end(JSON.stringify(routes[request.url] || {}));
@@ -40,13 +41,19 @@ try {
   await send('Page.navigate', { url: 'http://127.0.0.1:18080/sales.html' });
   await new Promise(resolve => setTimeout(resolve, 2200));
   const metrics = await send('Runtime.evaluate', { expression: `(() => {
-    const before={viewport:innerWidth,document:document.documentElement.scrollWidth,hero:document.querySelector('.sales-hero').scrollWidth,priceReady:document.body.classList.contains('sales-price-ready')};
+    const before={viewport:innerWidth,document:document.documentElement.scrollWidth,hero:document.querySelector('.sales-hero').scrollWidth,priceReady:document.body.classList.contains('sales-price-ready'),anonymousNoteHidden:document.getElementById('signed-in-note').hidden,heroPrice:document.getElementById('sales-hero-price').textContent,transfer:document.getElementById('sales-transfer-status').textContent};
     document.getElementById('currency-usd').click();document.getElementById('mode-gift').click();
     return JSON.stringify({...before,currency:document.getElementById('currency-usd').getAttribute('aria-pressed'),gift:!document.getElementById('gift-fields').hidden,price:document.getElementById('purchase-price').textContent});
   })()`, returnByValue: true });
   const result = JSON.parse(metrics.result.value); console.log(result);
-  if (result.viewport !== result.document || !result.priceReady || result.currency !== 'true' || !result.gift || result.price !== '$9.99') throw new Error('Mobile checkout preview failed.');
+  if (result.viewport !== result.document || !result.priceReady || !result.anonymousNoteHidden || !result.heroPrice.includes('6,995') || !result.transfer.includes('3 days') || result.currency !== 'true' || !result.gift || result.price !== '$9.99') throw new Error('Mobile checkout preview failed.');
   const screenshot = await send('Page.captureScreenshot', { format: 'png' });
   const path = join(tmpdir(), 'obi-sales-mobile-real.png'); await writeFile(path, Buffer.from(screenshot.data, 'base64')); console.log(path);
+  transferEnabled = false;
+  await send('Page.navigate', { url: 'http://127.0.0.1:18080/sales.html' });
+  await new Promise(resolve => setTimeout(resolve, 1000));
+  const disabled = await send('Runtime.evaluate', { expression: 'document.getElementById("sales-transfer-status").textContent', returnByValue: true });
+  if (!disabled.result.value.includes('currently unavailable')) throw new Error('Disabled transfer setting was not reflected.');
+  console.log('Disabled transfer setting displayed correctly.');
   socket.close();
 } finally { edge.kill(); mock.close(); }

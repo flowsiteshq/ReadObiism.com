@@ -2,20 +2,21 @@
 
 **Prepared:** 12 December 2026
 **Purpose:** Turn paid and organic attention into verified purchases and successful reading access, while keeping the existing OBI-ISM design.
-**Status:** Implementation started locally on 12 December 2026. No new advertising campaign has been launched and no production payment settings have been changed.
+**Status:** The first sales-page version was deployed on 12 December 2026. Follow-up layout and FAQ improvements have been implemented; their live verification is tracked below. No new advertising campaign has been launched and no production payment settings have been changed.
 
 ### Implementation progress
 
 - [x] Created a separate sales-page draft at `/sales.html`, with the established OBI-ISM palette, the published Preface, the real book cover and the existing self/gift and Paystack/Stripe purchase controls. The homepage remains the baseline. The page checks configured prices before displaying checkout and shows the configured access period in its FAQ.
+- [x] Follow-up: moved checkout before the optional guide, displayed configured prices near the hero, made FAQ answers visible and added a final purchase link. Transfer availability and the free period follow the current feature and pricing settings. The signed-in note stays hidden for anonymous visitors.
 - [x] Added a free, immediately readable draft guide and an optional email request. Marketing permission is a separate unchecked choice. Guide contacts have an admin view and an unsubscribe control; they are not silently added to the existing reader-newsletter audience. Guide email uses the existing branded template.
 - [x] Added privacy-respecting, broad session-source categories and events for Preface opens and guide requests. The analytics dashboard labels these as estimates; they are not attributed purchases. Added a separate recorded-orders breakdown that distinguishes transactions from copies and groups gross amounts by currency and status. Existing manual reporting adjustments remain separate.
 - [x] Added local automated coverage for guide consent, email, unsubscribe, admin authentication and checkout return. Existing worker tests pass. Checked the sales hero in desktop and emulated 390px mobile layouts.
-- [ ] Review and approve the guide text, sales-page copy, terms and privacy notice. Verify the complete page, checkout controls and administrator view on actual mobile devices.
+- [ ] Review and approve the guide text, sales-page copy, terms and privacy notice. Verify the complete page, checkout controls and administrator view on actual mobile devices. Add genuine, permissioned testimonials once their authenticity is confirmed; existing published entries alone do not prove this.
 - [ ] Reconcile the historical audit period with the real Paystack, Stripe and D1 records, and investigate quote failures. No historical data or payment was modified.
 - [ ] Reconcile recorded orders with gateways and implement verified purchase/reader-activation reporting, campaign-level attribution, and consent-aware deduplicated Meta/Google purchase conversions. The recorded-order breakdown and broad source categories are not a substitute for these.
 - [ ] Add a consent-aware campaign workflow for guide contacts, including delivery limits, unsubscribe enforcement and auditable outcomes. The existing reader-newsletter process has not been changed or connected to these contacts and needs its own consent review. No promotional follow-up is automatically sent to guide contacts.
 - [ ] Run real gateway test-mode and Cloudflare D1 concurrency/recovery checks, including real email delivery and consent/unsubscribe, before using the page for paid ads. Local mock tests do not prove these work in production.
-- [ ] Deploy through the documented Worker and website pipelines and verify the live version when deployment is requested. Do not launch or increase advertising spend until payment and measurement gates are met.
+- [ ] Deploy the latest follow-up changes and verify the live version when deployment is requested. Do not launch or increase advertising spend until payment and measurement gates are met.
 
 ## 1. Decision
 

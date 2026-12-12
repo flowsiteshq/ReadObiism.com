@@ -52,6 +52,11 @@ test('sales checkout is the existing checkout and authentication return is restr
     assert.ok(sales.includes(section), `${id} must match the existing homepage`);
   }
   for (const id of ['mode-self','mode-gift','currency-ngn','currency-usd','buy-edition']) assert.ok(sales.includes(`id="${id}"`));
+  assert.ok(sales.indexOf('id="edition"') < sales.indexOf('id="guide-signup"'), 'Checkout should come before the optional guide');
+  assert.ok(sales.indexOf('id="edition"') < sales.indexOf('IDEAS FOR EVERYDAY LIFE'), 'The complete purchase form should follow the hero');
+  assert.ok(sales.includes('id="sales-hero-price"') && sales.includes('id="sales-final-price"'));
+  assert.equal((sales.match(/<details open><summary>/g) || []).length, 3, 'FAQ answers should be immediately visible');
+  assert.ok(sales.includes('id="signed-in-note" hidden'), 'Anonymous visitors must not see an account note');
   const source = await readFile(new URL('../../assets/js/custom/obi-api-checkout-20261119.js', import.meta.url), 'utf8');
   function destination(path) {
     const context = { window: {}, location: { protocol: 'https:', hostname: 'readobiism.com' }, sessionStorage: { getItem: () => path }, localStorage: { getItem: () => null } };
