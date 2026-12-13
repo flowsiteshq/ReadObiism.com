@@ -15,6 +15,7 @@ import { decodeWatermarks, encodeWatermark } from './watermark.js';
 import { bulkLocalEnabled, createBulkLocal, ensureBulkLocal, startBulkPaystackTest, startBulkCheckoutTest, verifyBulkPaymentTest, NGN_PRICE_KOBO, USD_PRICE_CENTS } from './bulk-local.js';
 import { ensurePasswordResetSchema, isRecoveryEmail, sendPasswordReset } from './password-reset.js';
 import { createPassword, generatePassword } from './passwords.js';
+import { getSalesSettings, saveSalesSettings } from './sales-settings.js';
 
 const adminSchemaPromises = new WeakMap();
 async function ensureAdminSchema(env) {
@@ -155,6 +156,13 @@ export async function handleAdminAuth(request, env) {
       const body = await request.json().catch(() => ({}));
       const result = await setFeatureFlag(env, body.key, body.enabled === true, sess.admin_email);
       return json(result.body, result.status);
+    }
+    if (path === '/api/admin/sales-settings') {
+      if (request.method === 'GET') return json({ settings: await getSalesSettings(env) });
+      if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+      if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'Request not allowed.' }, 403);
+      const result = await saveSalesSettings(env, await request.json().catch(() => ({})), sess.admin_email);
+      return result.ok ? json({ settings: result.settings }) : json({ error: result.error }, 400);
     }
     if (path === '/api/admin/pricing') {
       if (request.method === 'GET') return json({ pricing: await getPricing(env) });

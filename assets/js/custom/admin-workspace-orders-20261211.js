@@ -267,6 +267,25 @@
       return false;
     }
   }
+  async function loadSalesPopupSettings() {
+    const input = $('sales-popup-delay');
+    const message = $('sales-popup-settings-message');
+    if (!input || !message) return false;
+    input.disabled = true;
+    message.textContent = 'Loading popup settings…';
+    try {
+      const response = await window.OBI_API.fetch('/api/admin/sales-settings', { credentials: 'same-origin', cache: 'no-store' });
+      if (response.status === 401) { location.replace('./login.html'); return false; }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not load popup settings.');
+      input.value = data.settings?.popupDelaySeconds ?? 5;
+      message.textContent = '';
+      return true;
+    } catch (error) {
+      message.textContent = error.message || 'Could not load popup settings.';
+      return false;
+    } finally { input.disabled = false; }
+  }
   async function loadProductionBulkOrders() {
     const body = $('production-bulk-body');
     if (!body) return false;
@@ -627,7 +646,7 @@
       loadTable();
     }
     if (section === 'overview') loadOverview();
-    if (section === 'features') loadFeatures();
+    if (section === 'features') { loadFeatures(); loadSalesPopupSettings(); }
     if (section === 'payments') { loadPaymentStatus(); loadPricing(); loadEditions(); }
     if (section === 'bulk') {
       loadProductionBulkOrders();
@@ -643,7 +662,7 @@
   $('previous').addEventListener('click', () => { if (page > 1) { page--; loadTable(); } });
   $('next').addEventListener('click', () => { if (page * pageSize < total) { page++; loadTable(); } });
   $('refresh').addEventListener('click', async () => {
-    const loaded = section === 'overview' ? await loadOverview() : section === 'features' ? await loadFeatures() : section === 'payments' ? (await Promise.all([loadPaymentStatus(), loadPricing()])).every(Boolean) : section === 'bulk' ? (await Promise.all([loadBulkOrders(), loadProductionBulkOrders()])).some(Boolean) : views[section] ? await loadTable() : false;
+    const loaded = section === 'overview' ? await loadOverview() : section === 'features' ? (await Promise.all([loadFeatures(), loadSalesPopupSettings()])).every(Boolean) : section === 'payments' ? (await Promise.all([loadPaymentStatus(), loadPricing()])).every(Boolean) : section === 'bulk' ? (await Promise.all([loadBulkOrders(), loadProductionBulkOrders()])).some(Boolean) : views[section] ? await loadTable() : false;
     if (loaded) toast('Data refreshed.');
   });
   async function checkHealth() {
@@ -758,6 +777,26 @@
   });
   $('price-ngn').addEventListener('input', updatePricingPreview);
   $('price-usd').addEventListener('input', updatePricingPreview);
+  $('sales-popup-settings-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const delay = Number($('sales-popup-delay').value);
+    const message = $('sales-popup-settings-message');
+    if (!Number.isInteger(delay) || delay < 0 || delay > 120) { message.textContent = 'Enter a whole-number delay from 0 to 120 seconds.'; return; }
+    $('save-sales-popup-settings').disabled = true;
+    message.textContent = 'Saving…';
+    try {
+      const response = await window.OBI_API.fetch('/api/admin/sales-settings', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ popupDelaySeconds: delay }) });
+      if (response.status === 401) { location.replace('./login.html'); return; }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save popup settings.');
+      $('sales-popup-delay').value = data.settings?.popupDelaySeconds ?? delay;
+      message.textContent = 'Saved. New sales-page visits will use this delay.';
+      toast('Sales popup delay updated.');
+    } catch (error) {
+      message.textContent = error.message || 'Could not save popup settings.';
+      toast('Could not save popup settings.', true);
+    } finally { $('save-sales-popup-settings').disabled = false; }
+  });
   $('pricing-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const ngn = Number($('price-ngn').value);

@@ -11,6 +11,9 @@
   const dismissedKey = 'obi-ism.sales-guide-popup-dismissed';
   const checkoutKey = 'obi-ism.sales-checkout-started';
   let focusBeforeOpen = null;
+  let popupTimer = 0;
+  let popupHasOpened = false;
+  const popupStartedAt = Date.now();
 
   const storage = (key, value) => {
     try { if (value === undefined) return localStorage.getItem(key); localStorage.setItem(key, value); } catch {}
@@ -32,14 +35,15 @@
     }
     focusBeforeOpen?.focus?.();
   };
-  const openPopup = (exitIntent = false) => {
-    if (!eligible()) return;
+  const openPopup = () => {
+    if (!eligible()) return false;
     shell.hidden = false;
     document.body.classList.add('sales-popup-open');
     document.getElementById('sales-lead-heading').textContent = 'NOT READY TO BUY YET?';
     focusBeforeOpen = document.activeElement;
     try { window.OBI_ANALYTICS?.track('lead_popup_shown'); } catch {}
     document.getElementById('sales-lead-first-name').focus();
+    return true;
   };
 
   dismiss?.addEventListener('click', () => closePopup());
@@ -93,7 +97,20 @@
     } finally { form.dataset.submitting = '0'; button.disabled = false; }
   });
 
-  // Show on each page load until this browser stores a dismissal. Keep the
-  // checkout guard, but do not depend on account or marketing API round trips.
-  openPopup(false);
+  const schedulePopup = (seconds) => {
+    if (popupHasOpened) return;
+    window.clearTimeout(popupTimer);
+    const delayMs = Math.max(0, seconds * 1000 - (Date.now() - popupStartedAt));
+    popupTimer = window.setTimeout(() => { popupHasOpened = openPopup(); }, delayMs);
+  };
+  // Start the default delay immediately. If admin settings arrive before it
+  // fires, adjust the remaining time without adding the request latency.
+  schedulePopup(5);
+  window.OBI_API.fetch('/api/sales-settings', { cache: 'no-store' })
+    .then(response => response.ok ? response.json() : null)
+    .then(settings => {
+      const seconds = Number(settings?.popupDelaySeconds);
+      if (Number.isInteger(seconds) && seconds >= 0 && seconds <= 120) schedulePopup(seconds);
+    })
+    .catch(() => {});
 })();

@@ -38,6 +38,7 @@ import {
 } from "./api/src/email-templates.js";
 import { ensureDeviceSchema } from "./api/src/device-schema.js";
 import { ensureFeedbackSchema } from "./api/src/feedback-schema.js";
+import { getSalesSettings } from "./api/src/sales-settings.js";
 import { encodeWatermark } from "./api/src/watermark.js";
 import { ensureReaderStateSchema } from "./api/src/reader-state-schema.js";
 import { ensurePasswordResetSchema, sendPasswordReset } from "./api/src/password-reset.js";
@@ -3451,6 +3452,8 @@ async function handleRequest(request, env) {
   if (path === "/api/testimonials" && request.method === "GET") return publicTestimonials(env);
   if (path === "/api/pricing" && request.method === "GET")
     return reply(await getPricing(env), request);
+  if (path === "/api/sales-settings" && request.method === "GET")
+    return reply(await getSalesSettings(env), request);
   if (path === "/api/paystack/quote" && request.method === "GET") {
     const query = new URL(request.url).searchParams;
     const quantity = Number(query.get("quantity") || 1);
