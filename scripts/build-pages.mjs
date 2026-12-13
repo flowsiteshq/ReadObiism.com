@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -57,6 +57,15 @@ for (const dir of directories) {
   const source = join(root, dir);
   if (!existsSync(source)) continue;
   cpSync(source, join(output, dir), { recursive: true, dereference: false, filter: sourcePath => !denied(relative(root, sourcePath)) });
+}
+// GitHub Pages serves nested clean paths from a directory index. The Cloudflare
+// clean-URL rewrite covers top-level files only, so publish /admin/leads as an
+// index alias while keeping admin/leads.html available as the source page.
+const adminLeadsPage = join(output, 'admin', 'leads.html');
+if (existsSync(adminLeadsPage)) {
+  const adminLeadsDirectory = join(output, 'admin', 'leads');
+  mkdirSync(adminLeadsDirectory, { recursive: true });
+  copyFileSync(adminLeadsPage, join(adminLeadsDirectory, 'index.html'));
 }
 // Fail closed if a development file, sample document, or source-only asset
 // slips into the publish directory again.
