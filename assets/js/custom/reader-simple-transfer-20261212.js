@@ -711,6 +711,7 @@
             claim = await claimOnce();
           }
           if (!claim.ok) {
+            if (claim.status !== 404) { try { window.OBI_ANALYTICS?.track("payment_verification_failed"); } catch {} }
             if (claim.body && claim.body.code === "expired") return fail(claim.body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
             if (claim.status === 409 && !/gift/i.test(claim.body.error || "")) return offerTransfer(deviceToken);
             if (claim.status === 429) {
@@ -720,6 +721,19 @@
             }
             return fail(claim.body.error || "We could not authorize this reader.", claim.status === 404);
           }
+          try { sessionStorage.removeItem("obi-ism.payment-draft"); } catch {}
+          if (new URLSearchParams(location.search).has("session_id")) {
+            try { localStorage.setItem("obi-ism.purchased-reader", "1"); } catch {}
+            const confirmedKey = `obi-ism.purchase-confirmed.${sessionId}`;
+            if (!sessionStorage.getItem(confirmedKey)) {
+              try {
+                window.OBI_ANALYTICS?.track("payment_success");
+                window.OBI_ANALYTICS?.track("purchase_recorded");
+                window.OBI_ANALYTICS?.track("edition_unlocked");
+                sessionStorage.setItem(confirmedKey, "1");
+              } catch {}
+            }
+          }
           if (location.hostname === "127.0.0.1" && location.port === "5514" && localStorage.getItem("obi-ism.local-pending-paystack") === sessionId) localStorage.removeItem("obi-ism.local-pending-paystack");
           const reader = await apiFetch(`/api/reader?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
           if (!reader.ok) {
@@ -728,6 +742,7 @@
             return fail(body.error || "We could not load this protected edition.", reader.status === 403 || reader.status === 404);
           }
           const edition = await reader.json();
+          try { window.OBI_ANALYTICS?.track("reader_opened"); } catch {}
           if (edition?.purchase?.eventId) {
             try { window.OBI_META?.track("purchase_confirmed", edition.purchase); } catch {}
           }

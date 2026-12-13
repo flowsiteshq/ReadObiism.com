@@ -86,7 +86,7 @@
       : `${priceLabel()} · After payment is confirmed, return to open your edition.`;
   };
   const purchasesEnabled = () => !featureFlags || featureFlags.single_purchase !== false;
-  const defaultButtonLabel = () => purchaseMode === "gift" ? "BUY AS A GIFT" : "BUY THE DIGITAL EDITION";
+  const defaultButtonLabel = () => `${purchaseMode === "gift" ? "BUY AS A GIFT" : "GET THE DIGITAL EDITION"} — ${priceLabel()}`;
   const resetButton = () => {
     if (submitting) return;
     button.disabled = !purchasesEnabled();
@@ -268,6 +268,22 @@
       }
     } catch { /* Checkout still works without a saved draft. */ }
   }
+  if (params.get("purchase") === "cancelled") {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem("obi-ism.payment-draft") || "null");
+      sessionStorage.removeItem("obi-ism.payment-draft");
+      if (saved && Number.isFinite(saved.savedAt) && Date.now() - saved.savedAt < 24 * 60 * 60 * 1000) {
+        setMode(saved.mode === "gift" ? "gift" : "self");
+        setCurrency(saved.currency === "USD" ? "USD" : "NGN");
+        if (email) email.value = saved.email || "";
+        if (readerName) readerName.value = saved.readerName || "";
+        if (giftName) giftName.value = saved.giftName || "";
+        if (giftEmail) giftEmail.value = saved.giftEmail || "";
+        if (giftMessage) giftMessage.value = saved.giftMessage || "";
+        if (giftMessage?.value && giftNoteField?.hidden) giftNoteToggle.click();
+      }
+    } catch { /* A cancelled payment can still be restarted by entering the email again. */ }
+  }
   const money = (minor) => {
     const whole = Number.isSafeInteger(minor) && minor % 100 === 0;
     return new Intl.NumberFormat("en-NG", {
@@ -295,7 +311,7 @@
       } catch {
         if (!passive) {
           try { window.OBI_ANALYTICS?.track("checkout_quote_failed", { currency: "NGN", mode: purchaseMode }); } catch {}
-          if (currency === "NGN") updateStatus("Paystack checkout is unavailable. Refresh the page and try again.");
+          if (currency === "NGN") updateStatus("We’ll confirm the secure payment total before you pay.");
         }
       } finally {
         paystackQuotePromise = null;
@@ -325,19 +341,8 @@
     .catch(() => {});
   if (params.get("purchase") === "cancelled") {
     try { window.OBI_ANALYTICS?.track("checkout_cancelled", { currency, mode: params.get("gift") === "1" ? "gift" : "self" }); } catch {}
-    updateStatus(params.get("gift") === "1" ? "Gift checkout was cancelled. No payment was made." : "Checkout was cancelled. No payment was made.");
+    updateStatus("Payment was not completed. Your edition is not unlocked yet. Your details are saved—try secure payment again when you're ready.");
   }
-  const saveDraftAndSignIn = () => {
-    try {
-      sessionStorage.setItem("obi-ism.checkout-draft", JSON.stringify({ startedAt: Date.now(), mode: purchaseMode, currency, email: email.value.trim(), readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
-      if (/^\/api\/blog\/post\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(location.pathname) || /^\/sales(?:\.html)?\/?$/.test(location.pathname)) {
-        sessionStorage.setItem("obi-ism.checkout-return", location.pathname);
-      } else {
-        sessionStorage.removeItem("obi-ism.checkout-return");
-      }
-    } catch { /* The customer can re-enter the form after signing in. */ }
-    location.assign("/login?next=checkout");
-  };
   const startCheckout = async (confirmDuplicate = false, reviewedTotal = null) => {
     if (submitting) return;
     if (currency === "USD" && !usdPriceConfirmed) {
@@ -347,14 +352,10 @@
       submitting = false; button.disabled = false;
       if (!usdPriceConfirmed) { resetButton(); updateStatus("We could not confirm the current dollar price. Please try again."); return; }
     }
+    if (currency === "NGN" && !paystackQuote && paystackQuotePromise) await paystackQuotePromise;
     if (currency === "NGN" && !paystackQuote) {
-      submitting = true;
-      button.disabled = true;
-      updateStatus("Checking the Paystack total…");
-      await refreshPaystackQuote(false);
-      submitting = false;
-      button.disabled = false;
-      if (!paystackQuote) { resetButton(); updateStatus("We could not check the Paystack total. Please try again."); return; }
+      try { window.OBI_ANALYTICS?.track("checkout_quote_failed", { currency, mode: purchaseMode }); } catch {}
+      updateStatus("We’ll confirm the secure payment total before you pay.");
     }
     if (confirmDuplicate || reviewedTotal !== null) {
       if (warning) warning.hidden = true;
@@ -378,7 +379,8 @@
         gift_message: giftMessage ? giftMessage.value.trim().slice(0, 240) : "",
       };
     }
-    if (currency === "NGN" && paystackQuote.fee_minor > 0 && reviewedTotal !== paystackQuote.total_minor) {
+    try { window.OBI_ANALYTICS?.track("checkout_details_completed", { currency, mode: purchaseMode }); } catch {}
+    if (currency === "NGN" && paystackQuote?.fee_minor > 0 && reviewedTotal !== paystackQuote.total_minor) {
       try { window.OBI_ANALYTICS?.track("checkout_review", { currency, mode: purchaseMode }); } catch {}
       const summary = paystackQuote.fee_minor > 0 ? `Edition ${money(paystackQuote.subtotal_minor)} + Paystack charge ${money(paystackQuote.fee_minor)} = total ${money(paystackQuote.total_minor)} NGN.` : `Total: ${money(paystackQuote.total_minor)} NGN.`;
       pendingCheckout = { kind: "review", confirmedDuplicate: confirmDuplicate, total: paystackQuote.total_minor };
@@ -408,9 +410,30 @@
       try { attribution = window.OBI_ANALYTICS?.attribution?.() || null; } catch {}
       let adConsent = false;
       try { adConsent = !navigator.globalPrivacyControl && navigator.doNotTrack !== "1" && window.doNotTrack !== "1" && localStorage.getItem("obi-ism.marketing-consent") === "yes"; } catch {}
-      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? { quoted_total_minor: paystackQuote.total_minor } : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
+      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? (paystackQuote ? { quoted_total_minor: paystackQuote.total_minor } : {}) : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
       const body = await response.json().catch(() => ({}));
-      if (response.status === 401 && body.code === "account_required") { try { window.OBI_ANALYTICS?.track("checkout_sign_in", { currency, mode: purchaseMode }); } catch {} saveDraftAndSignIn(); return; }
+      if (response.status === 409 && body.code === "price_review_required" && body.quote && Number.isSafeInteger(body.quote.total_minor)) {
+        paystackQuote = body.quote;
+        submitting = false;
+        const summary = `Edition ${money(body.quote.subtotal_minor)} + payment charge ${money(body.quote.fee_minor)} = total ${money(body.quote.total_minor)} NGN.`;
+        pendingCheckout = { kind: "review", confirmedDuplicate: confirmDuplicate, total: body.quote.total_minor };
+        if (warning && warningText && warningConfirm) {
+          if (warningTitle) warningTitle.textContent = "Review payment";
+          warningText.textContent = summary;
+          warningConfirm.textContent = "CONTINUE TO PAYSTACK";
+          warningConfirm.disabled = false;
+          if (warningCancel) warningCancel.disabled = false;
+          warning.hidden = false;
+          button.disabled = true;
+          setButtonLabel("REVIEW BELOW");
+          warning.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "nearest" });
+          warningConfirm.focus({ preventScroll: true });
+        } else {
+          updateStatus(summary + " Confirm the total to continue.");
+          resetButton();
+        }
+        return;
+      }
       if (response.status === 409 && body.code === "price_changed") {
         try { window.OBI_ANALYTICS?.track("checkout_price_changed", { currency, mode: purchaseMode }); } catch {}
         submitting = false; hideWarning();
@@ -445,7 +468,7 @@
         }
         return;
       }
-      if (!response.ok || !body.url || !/^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(body.sessionId || "")) throw new Error(body.error || "Checkout could not be started.");
+      if (!response.ok || !body.url || !/^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(body.sessionId || "")) throw new Error("Secure checkout could not be started. Your details are still here—please try again.");
       const checkoutUrl = new URL(body.url);
       if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== (currency === "NGN" ? "checkout.paystack.com" : "checkout.stripe.com")) throw new Error("Checkout address could not be verified. Please try again.");
       if (gift) {
@@ -461,13 +484,19 @@
           localStorage.setItem("obi-ism.local-pending-paystack", body.sessionId);
         }
       }
+      try {
+        sessionStorage.setItem("obi-ism.payment-draft", JSON.stringify({ savedAt: Date.now(), mode: purchaseMode, currency, email: value, readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
+      } catch { /* Checkout itself remains available if storage is restricted. */ }
+      try { window.OBI_ANALYTICS?.track("payment_initialized", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_opened", { currency, mode: purchaseMode }); } catch {}
+      try { window.OBI_ANALYTICS?.track("payment_handoff", { currency, mode: purchaseMode }); } catch {}
       location.assign(body.url);
     } catch (error) {
+      try { window.OBI_ANALYTICS?.track("payment_initialization_failed", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_failed", { currency, mode: purchaseMode }); } catch {}
       submitting = false;
       hideWarning();
-      updateStatus(error.message || "Checkout could not be started. Please try again.");
+      updateStatus(error.message || "Secure checkout could not be started. Your details are still here—please try again.");
     }
   };
   if (resumeCheckout) {

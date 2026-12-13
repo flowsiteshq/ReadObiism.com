@@ -54,5 +54,7 @@
     } catch(error) { status.textContent=error.message || 'Could not queue the message. Please retry.'; }
     finally { submit.disabled=false; }
   });
+  const requestedRecipient=new URLSearchParams(location.search).get('to')||'';
+  if(/^\S+@\S+\.\S+$/.test(requestedRecipient)&&requestedRecipient.length<=254){audience.value='one';recipient.value=requestedRecipient.trim().toLowerCase();}
   selectAudience(); void load();
 })();

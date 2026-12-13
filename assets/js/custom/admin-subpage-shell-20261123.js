@@ -1,12 +1,31 @@
 (() => {
   const newsletterLink = document.querySelector('.sidebar a[href="/admin/newsletters.html"]');
-  if (newsletterLink && !document.querySelector('.sidebar a[href="/admin/guide-contacts.html"]')) {
-    const link = document.createElement('a');
-    link.className = 'nav-link'; link.href = '/admin/guide-contacts.html';
-    const icon = document.createElement('span'); icon.className = 'nav-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = '✉';
-    link.append(icon, document.createTextNode(' Guide contacts'));
-    if (location.pathname === '/admin/guide-contacts.html') { link.classList.add('active'); link.setAttribute('aria-current', 'page'); }
-    newsletterLink.after(link);
+  if (newsletterLink && !document.querySelector('.sidebar a[href="/admin/leads"]')) {
+    const label = document.createElement('div'); label.className = 'nav-label'; label.textContent = 'MARKETING';
+    newsletterLink.before(label);
+    const makeLink = (href, iconText, labelText, activePath = href) => {
+      const link = document.createElement('a'); link.className = 'nav-link'; link.href = href;
+      const icon = document.createElement('span'); icon.className = 'nav-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = iconText;
+      link.append(icon, document.createTextNode(` ${labelText}`));
+      if (location.pathname === activePath || (href === '/admin/leads' && location.pathname === '/admin/leads.html')) { link.classList.add('active'); link.setAttribute('aria-current', 'page'); }
+      return link;
+    };
+    const leadLink = makeLink('/admin/leads', '♧', 'Leads');
+    const campaignsLink = document.querySelector('.sidebar a[href="/admin/ad-tracking.html"]') || makeLink('/admin/ad-tracking.html', '◎', 'Campaigns', '/admin/ad-tracking.html');
+    const analyticsLink = document.querySelector('.sidebar a[href="/admin/analytics.html"]') || makeLink('/admin/analytics.html', '▥', 'Analytics', '/admin/analytics.html');
+    const renameLink = (link, iconText, labelText) => {
+      const icon=document.createElement('span'); icon.className='nav-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent=iconText;
+      link.replaceChildren(icon,document.createTextNode(` ${labelText}`));
+    };
+    renameLink(campaignsLink,'◎','Campaigns');
+    renameLink(analyticsLink,'▥','Analytics');
+    newsletterLink.textContent = '';
+    const emailIcon = document.createElement('span'); emailIcon.className = 'nav-icon'; emailIcon.setAttribute('aria-hidden', 'true'); emailIcon.textContent = '✉';
+    newsletterLink.append(emailIcon, document.createTextNode(' Email'));
+    const guideLink = document.querySelector('.sidebar a[href="/admin/guide-contacts.html"]');
+    if (guideLink) guideLink.textContent = '';
+    if (guideLink) { const icon=document.createElement('span'); icon.className='nav-icon'; icon.setAttribute('aria-hidden','true'); icon.textContent='⌑'; guideLink.append(icon,document.createTextNode(' Guide follow-ups')); }
+    newsletterLink.after(leadLink, campaignsLink, analyticsLink);
   }
   const menu = document.querySelector('.menu-button');
   const sidebar = document.getElementById('navigation');
