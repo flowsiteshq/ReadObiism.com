@@ -9,6 +9,41 @@
   const message = (text) => { $("message").textContent = text; };
   const statusLabel = (status) => ({ available: "Available", claimed: "Claimed", revoked: "Revoked" }[status] || status);
 
+  function renderIndividualCodes(codes) {
+    const panel = $("individual-code-panel");
+    const list = $("individual-code-list");
+    if (!panel || !list) return;
+    list.replaceChildren();
+    (codes || []).forEach((item) => {
+      const row = document.createElement("li");
+      row.className = "seat-card individual-code-row";
+      const number = document.createElement("strong");
+      number.textContent = `${item.number}.`;
+      const code = document.createElement("code");
+      code.textContent = item.code || statusLabel(item.status);
+      row.append(number, code);
+      if (item.code && item.status === "available") {
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.textContent = "COPY";
+        copy.addEventListener("click", async () => {
+          try { await navigator.clipboard.writeText(item.code); message("Code copied. Paste it into a message to your friend."); }
+          catch { message(`Code ${item.code} is ready to share.`); }
+        });
+        const share = document.createElement("a");
+        share.className = "outline-button";
+        share.textContent = "WHATSAPP";
+        share.target = "_blank";
+        share.rel = "noopener noreferrer";
+        const activationUrl = new URL("/bulk-redeem", location.origin).href;
+        share.href = "https://wa.me/?text=" + encodeURIComponent(`Your OBI-ISM edition activation code: ${item.code}\n\nOpen ${activationUrl} and sign in to activate your edition.`);
+        row.append(copy, share);
+      }
+      list.append(row);
+    });
+    panel.hidden = !(codes || []).length;
+  }
+
   function downloadCsv() {
     const rows = [
       ["Seat", "Status", "Recipient name", "Recipient email", "Recipient phone", "Claim link"],
@@ -155,11 +190,17 @@
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not verify this order.");
       if (data.status === "paid" && data.purchase?.eventId) { try { window.OBI_META?.track("purchase_confirmed", data.purchase); } catch {} }
-      if (data.status === 'paid' && data.managed_by_admin) {
+      if (data.status === 'paid' && (data.managed_by_admin || Array.isArray(data.individual_codes))) {
         $('code-panel').hidden = true;
         $('seat-panel').hidden = true;
-        $('order-intro').textContent = data.codes_emailed ? 'Each edition has its own single-use activation code. Your codes were emailed to your receipt address.' : 'Each edition has its own single-use activation code. Contact OBI-ISM support if your codes have not arrived.';
-        message(`Payment confirmed. Your order includes ${data.quantity} individual editions.`);
+        $('order-intro').textContent = 'Each code activates one edition. Share one with each reader.';
+        renderIndividualCodes(data.individual_codes || []);
+        if (data.individual_codes?.length) {
+          message(data.codes_emailed ? 'Payment confirmed. Your codes were emailed too—copy one or share it on WhatsApp.' : 'Payment confirmed. Copy each code into a message or share it on WhatsApp.');
+        } else {
+          message(`Payment confirmed. Your ${data.quantity} codes are being prepared. Please check again shortly.`);
+          $('retry').hidden = false;
+        }
         return;
       }
       if (data.status !== "paid" || !data.code) {
