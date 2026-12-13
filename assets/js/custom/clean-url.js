@@ -2,7 +2,7 @@
 // rewritten by Cloudflare; this also fixes old bookmarks and shared links.
 (() => {
   const pages = new Set([
-    "login", "reader", "redeem", "gift-confirmation", "bulk", "bulk-redeem",
+    "sales", "guide", "login", "reader", "redeem", "gift-confirmation", "bulk", "bulk-redeem",
     "bulk-confirmation", "verify-email", "terms", "privacy", "refund", "delete-account", "404",
   ]);
   const path = location.pathname;

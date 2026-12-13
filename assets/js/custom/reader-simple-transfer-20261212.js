@@ -341,7 +341,7 @@
             if (chapters[current].id !== metadata.id) return;
             const state = readerState.get(chapter.id) || { section_id: chapter.id, bookmark: 0, note: "", progress: 0 };
             readerState.set(chapter.id, state);
-            reading.innerHTML = `<div class="notice">This is your protected OBI-ISM edition. Access is tied to this purchase and this device. Copying and sharing controls are intentionally limited.</div><div class="chapter-tools"><button class="chapter-tool" id="bookmark-toggle" type="button" aria-pressed="false" aria-label="Save chapter" title="Save chapter">${starIcon(false)}</button><button class="chapter-tool" id="note-toggle" type="button" aria-label="Add note" title="Add note">${penIcon()}</button><span class="chapter-progress" id="chapter-progress">0%</span></div><p class="chapter-label">${escape(chapter.label)}</p><h1>${escape(chapter.title)}</h1>${chapter.paragraphs.map((paragraph, i) => `<p data-paragraph="${i}">${escape(paragraph)}</p>`).join("")}<nav class="chapter-nav"><button id="previous" ${current === 0 ? "disabled" : ""}>PREVIOUS</button><button id="next" ${current === chapters.length - 1 ? "disabled" : ""}>NEXT</button></nav><p class="footer-note">OBI-ISM: Building a Just Society Through Character · Protected browser edition</p>`;
+            reading.innerHTML = `<div class="notice">This is your protected OBI-ISM edition. Access is tied to this purchase and this device. Copying and sharing controls are intentionally limited.</div><div class="chapter-tools"><button class="chapter-tool" id="bookmark-toggle" type="button" aria-pressed="false" aria-label="Save chapter" title="Save chapter">${starIcon(false)}</button><button class="chapter-tool" id="note-toggle" type="button" aria-label="Add note" title="Add note">${penIcon()}</button><span class="chapter-progress" id="chapter-progress">0%</span></div><p class="chapter-label">${escape(chapter.label)}</p><h1>${escape(chapter.title)}</h1>${chapter.paragraphs.map((paragraph, i) => `<p data-paragraph="${i}">${escape(paragraph)}</p>`).join("")}<nav class="chapter-nav"><button id="previous" ${current === 0 ? "disabled" : ""}>PREVIOUS</button><button id="next" ${current === chapters.length - 1 ? "disabled" : ""}>NEXT</button></nav><p class="footer-note">OBI-ISM: Building a Just Society Through Character · Protected browser edition · <a href="/?gift=1#edition">Gift this edition</a> · <a href="/bulk">Order for your team or group</a></p>`;
             const bookmarkToggle = document.getElementById("bookmark-toggle");
             const noteToggle = document.getElementById("note-toggle");
             const progressLabel = document.getElementById("chapter-progress");
@@ -728,6 +728,9 @@
             return fail(body.error || "We could not load this protected edition.", reader.status === 403 || reader.status === 404);
           }
           const edition = await reader.json();
+          if (edition?.purchase?.eventId) {
+            try { window.OBI_META?.track("purchase_confirmed", edition.purchase); } catch {}
+          }
           const loadSection = async (sectionId) => {
             const response = await apiFetch(`/api/reader?session_id=${encodeURIComponent(sessionId)}&section_id=${encodeURIComponent(sectionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
             const body = await response.json().catch(() => ({}));
