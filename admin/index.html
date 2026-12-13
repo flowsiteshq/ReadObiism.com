@@ -7,9 +7,9 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow"><title>Admin workspace | OBI-ISM</title>
   <script>if (/\/admin$/i.test(location.pathname)) location.replace(location.pathname + '/' + location.search + location.hash);</script>
-  <link rel="stylesheet" href="../assets/css/custom/admin.css?v=20261211-bulk-layout">
+  <link rel="stylesheet" href="../assets/css/custom/admin.css?v=popup-settings-20261213">
   <link rel="stylesheet" href="../assets/css/custom/admin-messages-20261201.css">
-  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=4" defer></script>
+  <script src="../assets/js/custom/obi-api.js" defer></script><script src="./vendor/chart.umd.min.js" defer></script><script src="../assets/js/custom/admin-workspace-orders-20261211.js?v=popup-settings-20261213" defer></script>
 </head>
 <body class="auth-pending">
 <a class="skip-link" href="#main">Skip to content</a>
@@ -137,6 +137,7 @@
       <section id="features" class="section" hidden aria-labelledby="features-heading">
         <div class="section-heading"><div><h2 id="features-heading">Feature controls</h2><p>Turn public features on or off immediately. Server-side enforcement applies.</p></div><span class="tag">LIVE</span></div>
         <article class="panel"><div class="panel-heading"><div><h2>Public features</h2><p>Changes apply without a deployment. Disabled features stop accepting new actions.</p></div></div><div id="feature-list" class="feature-list"></div><p id="feature-message" class="table-message" aria-live="polite"></p></article>
+        <article class="panel sales-popup-settings-panel"><div class="panel-heading"><div><h2>Sales-page guide popup</h2><p>Choose how long after page load the free-guide popup waits before appearing.</p></div><span class="tag">LIVE</span></div><form id="sales-popup-settings-form" class="sales-popup-settings-form" autocomplete="off"><label for="sales-popup-delay">Popup delay</label><div class="sales-popup-delay-field"><input id="sales-popup-delay" type="number" min="0" max="120" step="1" inputmode="numeric" value="5" required><span>seconds</span></div><p class="pricing-hint">Use 0 to show immediately. Maximum delay is 120 seconds. Visitors who dismissed it in this browser will continue to have it hidden.</p><div class="pricing-actions"><p id="sales-popup-settings-message" class="payment-message" role="status" aria-live="polite"></p><button class="payment-save" id="save-sales-popup-settings" type="submit">Save popup delay</button></div></form></article>
       </section>
       <section id="payment-settings" class="section" hidden aria-labelledby="payment-heading">
         <div class="payment-grid">
