@@ -1,0 +1,94 @@
+/* Guide follow-ups: focused admin workspace for consent-based email. */
+body.admin-subpage .guide-workspace{
+  --guide-ink:#17140e;
+  --guide-muted:#6c665b;
+  --guide-line:#e8e1d5;
+  --guide-gold:#d5af55;
+  --guide-paper:#f5f2ec;
+  max-width:1360px;
+  padding:clamp(24px,3.2vw,44px);
+  color:var(--guide-ink);
+}
+.guide-page-heading,.guide-section-heading{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.guide-page-heading{margin:0 0 24px}
+.guide-page-heading .eyebrow,.guide-overline{margin:0 0 8px;color:#80611a;font-size:10px;font-weight:800;letter-spacing:.15em}
+.guide-page-heading h1{margin:0;font-size:clamp(34px,3.3vw,46px);line-height:1.05}
+.guide-page-heading>div>p:last-child{max-width:620px;margin:10px 0 0;color:var(--guide-muted);font-size:15px;line-height:1.6}
+.guide-refresh{display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.guide-refresh span{font-size:18px;line-height:1}
+.guide-policy{margin:0 0 24px;border:1px solid #e4dccb;border-radius:10px;background:#faf8f3}
+.guide-policy summary{display:flex;align-items:center;gap:12px;padding:15px 18px;cursor:pointer;list-style:none}
+.guide-policy summary::-webkit-details-marker{display:none}
+.guide-policy summary>span:last-child{display:grid;gap:3px}
+.guide-policy summary strong{font-size:13px;color:#332b1e}
+.guide-policy summary small{font-size:12px;color:var(--guide-muted)}
+.guide-policy-icon{display:grid;place-items:center;width:28px;height:28px;flex:none;border-radius:50%;background:#f0e5ca;color:#735716;font:700 14px Georgia,serif}
+.guide-policy[open] summary{border-bottom:1px solid var(--guide-line)}
+.guide-policy-copy{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:14px 18px}
+.guide-policy-copy p{margin:0;color:#585247;font-size:12px;line-height:1.6}
+.guide-policy-copy strong{color:#302a20}
+.guide-error:not([hidden]){margin:0 0 18px;padding:14px 16px;border:1px solid #e5c5bc;border-radius:9px;background:#fff3ef;color:#812f27;font-size:13px;line-height:1.5}
+.guide-panel{margin:0 0 20px;padding:clamp(20px,2.6vw,30px)!important;border-radius:12px!important}
+.guide-panel:last-of-type{margin-bottom:0}
+.guide-panel-heading{display:flex;align-items:flex-start;gap:15px;margin:0 0 24px}
+.guide-step{display:grid;place-items:center;width:38px;height:38px;flex:none;border-radius:10px;background:#f4ead1;color:#735716;font:700 13px Georgia,serif}
+.guide-overline{margin:0 0 6px;font-size:9px;letter-spacing:.14em}
+.guide-panel h2{margin:0;color:#211a11;font:700 clamp(21px,2vw,25px)/1.2 Georgia,serif;letter-spacing:-.02em}
+.guide-panel-heading p:last-child,.guide-section-heading p:last-child{margin:6px 0 0;color:var(--guide-muted);font-size:13px;line-height:1.55}
+.guide-campaign-form{display:grid;gap:17px;max-width:980px}
+.guide-field{display:grid;gap:7px;min-width:0;margin:0;color:#433d32;font-size:12px;font-weight:750}
+.guide-field input,.guide-field select,.guide-field textarea{
+  width:100%;min-width:0;border:1px solid #d8d0c2;border-radius:8px;background:#fff;color:#211c15;
+  padding:11px 13px;font:400 14px/1.5 Inter,ui-sans-serif,system-ui,sans-serif;box-shadow:0 1px 2px #1b160c08;
+}
+.guide-field select{min-height:44px}
+.guide-field input{min-height:44px}
+.guide-field textarea{min-height:158px;resize:vertical;line-height:1.65}
+.guide-field input:focus,.guide-field select:focus,.guide-field textarea:focus{outline:0;border-color:#a78231;box-shadow:0 0 0 3px #d5af5538}
+.guide-campaign-fields{display:grid;grid-template-columns:minmax(0,.65fr) minmax(0,1.35fr);gap:14px}
+.guide-form-footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding-top:5px}
+.guide-send-note{display:flex;align-items:flex-start;gap:8px;max-width:380px;margin:0;color:#5e574b;font-size:12px;line-height:1.5}
+.guide-send-note span{display:grid;place-items:center;width:18px;height:18px;flex:none;border-radius:50%;background:#e8f1e9;color:#32683d;font-size:11px;font-weight:800}
+.guide-form-actions{display:flex;flex-wrap:wrap;gap:10px}
+.guide-button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid transparent;border-radius:7px;font-size:12px;font-weight:800;line-height:1.25;transition:background-color .15s,border-color .15s,transform .15s}
+.guide-button:hover:not(:disabled){transform:translateY(-1px)}
+.guide-button:disabled{opacity:.55;cursor:wait}
+.guide-button-primary{background:#17140e;color:#f3d782}
+.guide-button-primary:hover:not(:disabled){background:#302719}
+.guide-button-secondary{border-color:#d7cbb3;background:#fffdfa;color:#342d21}
+.guide-button-secondary:hover:not(:disabled){border-color:#b99546;background:#fff9ed}
+.guide-campaign-status{min-height:0;margin:0;color:#5f522f;font-size:12px;line-height:1.5}
+.guide-campaign-status:not(:empty){padding:10px 12px;border:1px solid #e5d7b4;border-radius:7px;background:#fff9e9}
+.guide-section-heading{align-items:flex-start;margin:0 0 20px}
+.guide-audience-badge{display:inline-flex;align-items:center;gap:7px;flex:none;padding:8px 11px;border:1px solid #d9e6d8;border-radius:999px;background:#f4f8f3;color:#386443;font-size:11px;font-weight:750;white-space:nowrap}
+.guide-table-scroll{max-width:100%;overflow:auto;border:1px solid var(--guide-line);border-radius:9px;background:#fffdfa;scrollbar-color:#c5b58f #f5f2ec}
+.guide-table-scroll:focus-visible{outline:3px solid #c69b38;outline-offset:3px}
+.guide-table{width:100%;border-collapse:collapse;text-align:left;font-size:12px}
+.guide-table th,.guide-table td{padding:13px 14px;border-bottom:1px solid #eee9df;vertical-align:middle}
+.guide-table th{background:#f8f5ee;color:#6d6350;font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;white-space:nowrap}
+.guide-table td{color:#373126;line-height:1.45}
+.guide-table tbody tr:last-child td{border-bottom:0}
+.guide-table tbody tr:hover{background:#fffcf6}
+.guide-campaign-table{min-width:850px}
+.guide-contacts-table{min-width:820px}
+.guide-contacts-table td:nth-child(2){font-weight:650}
+.guide-table td[colspan]{padding:28px 18px;text-align:center;color:#777064;font-size:13px;white-space:normal}
+.guide-table td .outline-button{min-height:36px;padding:8px 11px;font-size:11px}
+.guide-footer{padding:20px 42px 30px;color:#81796c;font-size:11px}
+.guide-footer span{padding:0 5px;color:#b99b59}
+@media(max-width:900px){
+  .guide-form-footer{align-items:flex-start;flex-direction:column}
+  .guide-form-actions{width:100%}
+}
+@media(max-width:600px){
+  body.admin-subpage .guide-workspace{padding:24px 16px}
+  .guide-page-heading{align-items:flex-start;flex-direction:column;gap:16px}
+  .guide-refresh{align-self:flex-start}
+  .guide-policy-copy{grid-template-columns:1fr;gap:8px}
+  .guide-campaign-fields{grid-template-columns:1fr}
+  .guide-form-actions{display:grid;grid-template-columns:1fr}
+  .guide-form-actions .guide-button{width:100%}
+  .guide-section-heading{flex-direction:column;gap:12px}
+  .guide-footer{padding:18px 16px 26px}
+}
+@media(prefers-reduced-motion:reduce){.guide-button{transition:none}}
