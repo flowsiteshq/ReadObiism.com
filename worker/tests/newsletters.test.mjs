@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { adminBlog } from '../api/src/blog.js';
-import { adminNewsletters, newsletterUnsubscribe, processNewsletterQueue } from '../api/src/newsletters.js';
+import { adminNewsletters, newsletterUnsubscribe, newsletterPreferences, processNewsletterQueue } from '../api/src/newsletters.js';
 import worker from '../dashboard-worker.js';
 function database(){const raw=new DatabaseSync(':memory:');return {raw,exec:async sql=>raw.exec(sql),prepare(sql){const q={args:[],bind(...args){q.args=args;return q},first:async()=>raw.prepare(sql).get(...q.args)||null,all:async()=>({results:raw.prepare(sql).all(...q.args)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...q.args).changes)}})};return q},batch:async statements=>{raw.exec('BEGIN');try{const result=[];for(const q of statements)result.push(await q.run());raw.exec('COMMIT');return result}catch(e){raw.exec('ROLLBACK');throw e}}}}
 const origin='https://readobiism.com',request=(path,options={})=>new Request(origin+path,options),post=(path,data)=>request(path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)}),admin={admin_email:'admin@example.test'};
-function setup(){const db=database();db.raw.exec("CREATE TABLE obi_accounts(id TEXT PRIMARY KEY,email TEXT NOT NULL,created_at TEXT NOT NULL); INSERT INTO obi_accounts VALUES ('a','one@example.test','2026-01-01T00:00:00.000Z'),('b','two@example.test','2026-01-01T00:00:00.000Z'),('c','123@phone.obiism.local','2026-01-01T00:00:00.000Z')");return {db,env:{OBI_DB:db,RESEND_API_KEY:'re_fixture',ACCOUNT_FROM_EMAIL:'OBI-ISM <newsletter@example.test>'}}}
+function setup(){const db=database();db.raw.exec("CREATE TABLE obi_accounts(id TEXT PRIMARY KEY,email TEXT NOT NULL,created_at TEXT NOT NULL,email_verified INTEGER DEFAULT 1); INSERT INTO obi_accounts(id,email,created_at) VALUES ('a','one@example.test','2026-01-01T00:00:00.000Z'),('b','two@example.test','2026-01-01T00:00:00.000Z'),('c','123@phone.obiism.local','2026-01-01T00:00:00.000Z'); CREATE TABLE newsletter_consents(email TEXT PRIMARY KEY,notice TEXT NOT NULL,consented_at TEXT NOT NULL,withdrawn_at TEXT); INSERT INTO newsletter_consents VALUES('one@example.test','fixture consent','2026-01-01T00:00:00.000Z',NULL),('two@example.test','fixture consent','2026-01-01T00:00:00.000Z',NULL)");return {db,env:{OBI_DB:db,RESEND_API_KEY:'re_fixture',ACCOUNT_FROM_EMAIL:'OBI-ISM <newsletter@example.test>'}}}
 test('scheduled journal emails send once, use brand template, and honor unsubscribe',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-01T09:00:00.000Z')});const {db,env}=setup();
  const story={title:'A story',slug:'a-story',excerpt:'An idea worth sharing.',body:'Words',author:'OBI-ISM',status:'scheduled',scheduled_at:'2026-12-01T10:00:00.000Z'};
@@ -58,4 +58,29 @@ test('overlapping workers do not bypass the daily newsletter limit',async()=>{
 test('a newly published story queues a newsletter without backfilling older stories',async()=>{
  const {db,env}=setup();await adminBlog(request('/api/admin/blog'),env);db.raw.prepare("INSERT INTO blog_posts(id,slug,title,excerpt,body,author,status,created_at,updated_at,published_at) VALUES ('blog_aaaaaaaaaaaaaaaaaaaaaaaa','old-story','Old story','Old','Text','OBI-ISM','published','2026-01-01','2026-01-01','2026-01-01')").run();await adminBlog(post('/api/admin/blog',{title:'New story',slug:'new-story',excerpt:'Fresh ideas',body:'Text',author:'OBI-ISM',status:'published'}),env);
  let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'accepted'})};try{await processNewsletterQueue(env);assert.equal(calls,2);assert.equal(db.raw.prepare('SELECT count(*) n FROM newsletter_campaigns').get().n,1)}finally{globalThis.fetch=old}
+});
+test('newsletter messages require an explicit verified-email opt-in and respect later withdrawal',async()=>{
+ const {db,env}=setup();db.raw.exec('DELETE FROM newsletter_consents');
+ const body={requestId:'9'.repeat(32),audience:'all',subject:'Update',message:'Story'};
+ let result=await adminNewsletters(post('/api/admin/newsletters',body),env,admin);assert.equal((await result.json()).queued,0);
+ assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true},'https://attacker.test'),env,null)).status,401);
+ db.raw.prepare('UPDATE obi_accounts SET email_verified=0 WHERE id=?').run('a');
+ const account={id:'a',email:'one@example.test'};
+ const forged=request('/api/account/newsletter',{method:'POST',headers:{origin:'https://attacker.test','content-type':'application/json'},body:JSON.stringify({subscribed:true})});
+ assert.equal((await newsletterPreferences(forged,env,account)).status,403);
+ assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true}),env,account)).status,403);
+ db.raw.prepare('UPDATE obi_accounts SET email_verified=1 WHERE id=?').run('a');
+ assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true}),env,account)).status,200);
+ const later={...body,requestId:'a'.repeat(32)};result=await adminNewsletters(post('/api/admin/newsletters',later),env,admin);assert.equal((await result.json()).queued,1);
+ assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:false}),env,account)).status,200);
+ let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'ok'})};
+ try{await processNewsletterQueue(env);assert.equal(calls,0);assert.equal(db.raw.prepare("SELECT status FROM newsletter_deliveries WHERE campaign_id=?").get('msg_'+later.requestId).status,'skipped')}finally{globalThis.fetch=old}
+});
+test('a later opt-in cannot reactivate a previously queued newsletter',async()=>{
+ const {db,env}=setup();
+ const body={requestId:'b'.repeat(32),audience:'one',email:'one@example.test',subject:'Old news',message:'Old story'};
+ assert.equal((await adminNewsletters(post('/api/admin/newsletters',body),env,admin)).status,201);
+ db.raw.prepare("UPDATE newsletter_consents SET consented_at='2099-01-01T00:00:00.000Z' WHERE email=?").run('one@example.test');
+ let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'ok'})};
+ try{await processNewsletterQueue(env);assert.equal(calls,0);assert.equal(db.raw.prepare('SELECT status FROM newsletter_deliveries').get().status,'skipped')}finally{globalThis.fetch=old}
 });

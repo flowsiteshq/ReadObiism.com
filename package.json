@@ -7,7 +7,8 @@
     "serve": "npx -y http-server -p 8080 .",
     "build": "echo \"[ALG Studio Build] Validating HTML/CSS/JS components... Done!\"",
     "test": "echo \"[ALG Studio Test] No test suite specified. UI checks pass!\"",
-    "start": "node scripts/build-pages.mjs && node scripts/serve-pages.mjs"
+    "start": "node scripts/build-pages.mjs && node scripts/serve-pages.mjs",
+    "headers": "node scripts/apply-cloudflare-headers.mjs"
   },
   "keywords": [
     "alg-studio",

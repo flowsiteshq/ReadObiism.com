@@ -48,16 +48,18 @@ test('sales analytics records only an approved broad source and respects privacy
 test('recorded order totals count one bulk payment and its copies without counting grants twice',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-12T12:00:00Z')});
  const db=database();
- db.raw.exec(`CREATE TABLE purchases(checkout_session_id TEXT, payment_intent_id TEXT, amount_cents INTEGER, currency TEXT, status TEXT, granted_at TEXT);
+ db.raw.exec(`CREATE TABLE purchases(checkout_session_id TEXT, payment_intent_id TEXT, amount_cents INTEGER, currency TEXT, status TEXT, expires_at TEXT, granted_at TEXT);
  CREATE TABLE bulk_orders(quantity INTEGER,total_minor INTEGER,currency TEXT,status TEXT,paid_at TEXT);
- INSERT INTO purchases VALUES('obi_sale',NULL,699500,'NGN','active','2026-12-11T12:00:00Z');
- INSERT INTO purchases VALUES('cs_live_gift',NULL,999,'USD','active','2026-12-11T12:00:00Z');
- INSERT INTO purchases VALUES('cs_promo_review',NULL,999,'USD','active','2026-12-11T12:00:00Z');
- INSERT INTO purchases VALUES('obi_localtest',NULL,699500,'NGN','active','2026-12-11T12:00:00Z');
- INSERT INTO purchases VALUES('obi_seat','bulk-seat:123',0,'NGN','active','2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('obi_sale',NULL,699500,'NGN','active',NULL,'2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('cs_live_gift',NULL,999,'USD','active',NULL,'2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('cs_live_expired',NULL,1200,'USD','active','2026-12-10T12:00:00Z','2026-12-05T12:00:00Z');
+ INSERT INTO purchases VALUES('cs_promo_review',NULL,999,'USD','active',NULL,'2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('obi_localtest',NULL,699500,'NGN','active',NULL,'2026-12-11T12:00:00Z');
+ INSERT INTO purchases VALUES('obi_seat','bulk-seat:123',0,'NGN','active',NULL,'2026-12-11T12:00:00Z');
  INSERT INTO bulk_orders VALUES(10,6995000,'NGN','paid','2026-12-11T12:00:00Z');`);
  const result=await (await analyticsSummary({OBI_DB:db})).json();
- assert.deepEqual(result.recordedOrders.map(x=>[x.currency,x.status,x.orders,x.copies,x.amount_minor]),[['NGN','active',1,1,699500],['NGN','paid',1,10,6995000],['USD','active',1,1,999]]);
+ assert.deepEqual(result.recordedOrders.map(x=>[x.currency,x.status,x.orders,x.copies,x.amount_minor]),[['NGN','active',1,1,699500],['NGN','paid',1,10,6995000],['USD','active',1,1,999],['USD','expired',1,1,1200]]);
+ assert.equal(result.orderBreakdown.filter(x=>x.currency==='USD').reduce((sum,x)=>sum+Number(x.orders),0),1);
 });
 test('browser analytics drops query strings and respects privacy signals',async()=>{
  const source=await readFile(new URL('../../assets/js/custom/analytics-20261123.js',import.meta.url),'utf8'),records=[];

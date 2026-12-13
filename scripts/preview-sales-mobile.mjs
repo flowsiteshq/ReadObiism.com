@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:http';
 let transferEnabled = true;
+let signedIn = false;
 const mock = createServer((request, response) => {
   response.setHeader('access-control-allow-origin', 'http://127.0.0.1:18080');
   response.setHeader('access-control-allow-credentials', 'true');
@@ -16,7 +17,8 @@ const mock = createServer((request, response) => {
     '/api/pricing': { NGN: { amount: 6995, formatted: '₦6,995' }, USD: { amount: 9.99, formatted: '$9.99' }, accessDays: 365, transferFreeDays: 3 },
     '/api/paystack/quote?quantity=1': { unit_minor: 699500, subtotal_minor: 699500, fee_minor: 0, total_minor: 699500 },
     '/api/features': { features: { single_purchase: true, gift_purchase: true, device_transfer: transferEnabled } },
-    '/api/account/access': { authenticated: false },
+    '/api/account/access': signedIn ? { authenticated: true, email: 'reader@example.test', access: false } : { authenticated: false },
+    '/api/account/newsletter': request.method === 'POST' ? { subscribed: true } : { email: 'reader@example.test', subscribed: false, emailVerified: true },
   };
   response.end(JSON.stringify(routes[request.url] || {}));
 });
@@ -55,5 +57,17 @@ try {
   const disabled = await send('Runtime.evaluate', { expression: 'document.getElementById("sales-transfer-status").textContent', returnByValue: true });
   if (!disabled.result.value.includes('currently unavailable')) throw new Error('Disabled transfer setting was not reflected.');
   console.log('Disabled transfer setting displayed correctly.');
+  signedIn = true;
+  await send('Page.navigate', { url: 'http://127.0.0.1:18080/security.html' });
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  const preferences = await send('Runtime.evaluate', { expression: `(() => { const section=document.getElementById('newsletter-preferences'); section.scrollIntoView(); return JSON.stringify({visible:!section.hidden,width:document.documentElement.scrollWidth,button:document.getElementById('newsletter-toggle').textContent}); })()`, returnByValue: true });
+  const preferenceResult = JSON.parse(preferences.result.value);
+  if (!preferenceResult.visible || preferenceResult.width !== 390 || !preferenceResult.button.includes('SUBSCRIBE')) throw new Error('Mobile newsletter preferences preview failed.');
+  const securityShot = await send('Page.captureScreenshot', { format: 'png' });
+  const securityPath = join(tmpdir(), 'obi-newsletter-mobile.png'); await writeFile(securityPath, Buffer.from(securityShot.data, 'base64')); console.log(securityPath);
+  await send('Runtime.evaluate', { expression: 'document.getElementById("newsletter-toggle").click()' });
+  await new Promise(resolve => setTimeout(resolve, 300));
+  const subscribed = await send('Runtime.evaluate', { expression: 'document.getElementById("newsletter-toggle").textContent', returnByValue: true });
+  if (!subscribed.result.value.includes('UNSUBSCRIBE')) throw new Error('Newsletter preference did not update.');
   socket.close();
 } finally { edge.kill(); mock.close(); }

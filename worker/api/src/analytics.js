@@ -1,6 +1,6 @@
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
-const events=new Set(['page_view','preface_view','guide_signup','checkout_attempt','checkout_opened','checkout_review','checkout_sign_in','checkout_price_changed','checkout_duplicate','checkout_invalid_email','checkout_quote_failed','checkout_failed','checkout_cancelled','checkout_review_cancelled','checkout_gift_details','checkout_resume']);
-const pages=new Set(['landing','sales','journal','article','bulk','sign_in']);
+const events=new Set(['page_view','preface_view','guide_signup','checkout_attempt','checkout_opened','checkout_review','checkout_sign_in','checkout_auth_completed','checkout_price_changed','checkout_duplicate','checkout_invalid_email','checkout_quote_failed','checkout_failed','checkout_cancelled','checkout_review_cancelled','checkout_gift_details','checkout_resume']);
+const pages=new Set(['landing','sales','guide','journal','article','bulk','sign_in']);
 const currencies=new Set(['NGN','USD','none']);
 const modes=new Set(['self','gift','bulk','none']);
 const sources=new Set(['meta','google','whatsapp','email','direct','other','unknown']);
@@ -32,7 +32,7 @@ export async function recordAnalytics(request,env){
  return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
 }
 export async function analyticsSummary(env){
- const db=env.OBI_DB;await ensure(db);const today=lagosDay(),start=lagosDay(new Date(Date.now()-29*86400000));
+ const db=env.OBI_DB;await ensure(db);const today=lagosDay(),start=lagosDay(new Date(Date.now()-29*86400000)),nowIso=new Date().toISOString();
  const totals=await db.prepare("SELECT day,event,SUM(total) AS total FROM analytics_counts WHERE day>=? AND day<=? GROUP BY day,event ORDER BY day").bind(start,today).all();
  const visitors=await db.prepare('SELECT day,COUNT(*) AS total FROM analytics_visitors WHERE day>=? AND day<=? GROUP BY day ORDER BY day').bind(start,today).all();
  const breakdown=await db.prepare("SELECT page,event,SUM(total) AS total FROM analytics_counts WHERE day>=? AND day<=? GROUP BY page,event ORDER BY total DESC").bind(start,today).all();
@@ -45,7 +45,7 @@ export async function analyticsSummary(env){
  let orders=null;
  try {
   const result=await db.prepare(`SELECT currency,status,SUM(orders) AS orders,SUM(copies) AS copies,SUM(amount_minor) AS amount_minor FROM (
-   SELECT upper(currency) AS currency,status,1 AS orders,1 AS copies,amount_cents AS amount_minor
+   SELECT upper(currency) AS currency,CASE WHEN status='active' AND expires_at IS NOT NULL AND expires_at<=? THEN 'expired' ELSE status END AS status,1 AS orders,1 AS copies,amount_cents AS amount_minor
    FROM purchases WHERE date(granted_at,'+1 hour')>=? AND date(granted_at,'+1 hour')<=? AND amount_cents>0
     AND (checkout_session_id GLOB 'cs_live_*' OR checkout_session_id GLOB 'obi_*')
     AND checkout_session_id NOT GLOB 'obi_local*' AND checkout_session_id NOT GLOB 'obi_test*'
@@ -53,8 +53,58 @@ export async function analyticsSummary(env){
    UNION ALL
    SELECT upper(currency),status,1,quantity,total_minor FROM bulk_orders
    WHERE paid_at IS NOT NULL AND date(paid_at,'+1 hour')>=? AND date(paid_at,'+1 hour')<=? AND total_minor>0
-  ) GROUP BY currency,status ORDER BY currency,status`).bind(start,today,start,today).all();
+  ) GROUP BY currency,status ORDER BY currency,status`).bind(nowIso,start,today,start,today).all();
   orders=result.results;
  } catch { /* Some older or fresh databases do not yet have both order tables. */ }
- return json({today,start,days:totals.results,visitors:visitors.results,breakdown:breakdown.results,gateways:gateways.results,funnel:funnel.results,attribution:attribution.results,recordedOrders:orders,timezone:'Africa/Lagos',retentionDays:90});
+ let orderBreakdown=null;
+ try {
+  const purchasesTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='purchases'").first();
+  const bulkTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='bulk_orders'").first();
+  if(purchasesTable||bulkTable){
+   const giftsTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='gift_orders'").first();
+   const kindExpr=giftsTable?"CASE WHEN EXISTS (SELECT 1 FROM gift_orders g WHERE g.checkout_session_id=p.checkout_session_id) THEN 'gift' ELSE 'self' END":"'self'";
+   const parts=[];const bindArgs=[];
+   if(purchasesTable){
+    parts.push(`SELECT ${kindExpr} AS kind,upper(p.currency) AS currency,1 AS orders,1 AS copies,p.amount_cents AS amount_minor
+    FROM purchases p WHERE date(p.granted_at,'+1 hour')>=? AND date(p.granted_at,'+1 hour')<=? AND p.amount_cents>0 AND p.status='active'
+     AND (p.expires_at IS NULL OR p.expires_at>?)
+     AND (p.checkout_session_id GLOB 'cs_live_*' OR p.checkout_session_id GLOB 'obi_*')
+     AND p.checkout_session_id NOT GLOB 'obi_local*' AND p.checkout_session_id NOT GLOB 'obi_test*'
+     AND COALESCE(p.payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-seat:%'`);
+    bindArgs.push(start,today,nowIso);
+   }
+   if(bulkTable){
+    parts.push(`SELECT 'bulk' AS kind,upper(currency) AS currency,1 AS orders,quantity AS copies,total_minor AS amount_minor FROM bulk_orders
+    WHERE paid_at IS NOT NULL AND status='paid' AND date(paid_at,'+1 hour')>=? AND date(paid_at,'+1 hour')<=? AND total_minor>0`);
+    bindArgs.push(start,today);
+   }
+   const res=await db.prepare(`SELECT kind,currency,SUM(orders) AS orders,SUM(copies) AS copies,SUM(amount_minor) AS amount_minor FROM (${parts.join(' UNION ALL ')}) GROUP BY kind,currency ORDER BY kind,currency`).bind(...bindArgs).all();
+   orderBreakdown=res.results;
+  }
+ } catch { /* Partial databases may not have all order tables. */ }
+ let activations=null;
+ try {
+  const actTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='reader_activations'").first();
+  if(actTable){
+   const giftsTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='gift_orders'").first();
+   const nonGift=giftsTable?" AND NOT EXISTS (SELECT 1 FROM gift_orders g WHERE g.checkout_session_id=p.checkout_session_id)":"";
+   const row=await db.prepare(`SELECT COUNT(*) AS paid_single,SUM(CASE WHEN ra.checkout_session_id IS NOT NULL THEN 1 ELSE 0 END) AS activated_single
+    FROM purchases p LEFT JOIN reader_activations ra ON ra.checkout_session_id=p.checkout_session_id
+    WHERE date(p.granted_at,'+1 hour')>=? AND date(p.granted_at,'+1 hour')<=? AND p.amount_cents>0 AND p.status='active'
+     AND (p.expires_at IS NULL OR p.expires_at>?)${nonGift}
+     AND (p.checkout_session_id GLOB 'cs_live_*' OR p.checkout_session_id GLOB 'obi_*')
+     AND p.checkout_session_id NOT GLOB 'obi_local*' AND p.checkout_session_id NOT GLOB 'obi_test*'
+     AND COALESCE(p.payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(p.payment_intent_id,'') NOT LIKE 'bulk-seat:%'`).bind(start,today,nowIso).first();
+   activations={paidSingle:Number(row?.paid_single||0),activatedSingle:Number(row?.activated_single||0)};
+  }
+ } catch {}
+ let orderAttribution=[];
+ try {
+  const attrTable=await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='order_attribution'").first();
+  if(attrTable){
+   const res=await db.prepare("SELECT landing_page,source,campaign,COUNT(*) AS orders FROM order_attribution WHERE date(created_at,'+1 hour')>=? AND date(created_at,'+1 hour')<=? GROUP BY landing_page,source,campaign ORDER BY orders DESC").bind(start,today).all();
+   orderAttribution=res.results||[];
+  }
+ } catch {}
+ return json({today,start,days:totals.results,visitors:visitors.results,breakdown:breakdown.results,gateways:gateways.results,funnel:funnel.results,attribution:attribution.results,recordedOrders:orders,orderBreakdown,activations,orderAttribution,timezone:'Africa/Lagos',retentionDays:90});
 }

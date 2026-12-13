@@ -3,6 +3,8 @@
 
 # Redirect old .html URLs to the clean URL.
 /index.html /
+/sales.html /sales
+/guide.html /guide
 /login.html /login
 /reader.html /reader
 /redeem.html /redeem
@@ -19,6 +21,8 @@
 
 # Serve the clean URL without changing the browser address.
 /login /login.html 200
+/sales /sales.html 200
+/guide /guide.html 200
 /reader /reader.html 200
 /redeem /redeem.html 200
 /gift-confirmation /gift-confirmation.html 200

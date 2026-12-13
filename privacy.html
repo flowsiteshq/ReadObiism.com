@@ -89,15 +89,19 @@
         We measure page views and checkout activity to understand how the site is used. We record
         the page category or journal article slug, the type of action, and the selected currency
         and purchase type. We do not send email addresses, payment details, full URLs or query
-        parameters to the analytics records. We may classify the visit's broad source (such as Meta,
-        Google, email or direct) in session storage and aggregate that category without storing
-        advertising campaign text. A randomly generated browser identifier is stored
+        parameters to the page-view analytics records. We may classify the visit's broad source (such as Meta,
+        Google, email or direct) and keep limited campaign and ad-content tags in session storage.
+        When a checkout is started, those tags may also be included in the payment provider's
+        checkout metadata and stored with the order reference for sales attribution. Use campaign
+        tags that do not contain names, email addresses, phone numbers or other personal information.
+        A randomly generated browser identifier is stored
         locally and rotates on the next visit each day in Lagos time to estimate daily unique browsers. Analytics
         records are retained for up to 90 days and cleared when subsequent activity occurs.
         We honour Global Privacy Control and Do Not Track signals where available.
       </p>
       <h2>Free guide and email updates</h2>
-      <p>If you request the free guide by email, we use the address you provide to send it through our email service provider. Reading the guide does not require an email address. If you separately choose to receive OBI-ISM updates, we keep your email, optional name, consent notice, source and consent time for that purpose. You can withdraw your choice using the unsubscribe link in the guide email or by contacting us. Withdrawn guide contacts become eligible for cleanup after 30 days; cleanup occurs when a new guide subscription is received. Guide contacts are kept separate from the existing reader newsletter list.</p>
+      <p>If you request the free guide by email, we use the address you provide to send it through our email service provider. Reading the guide does not require an email address. If you separately choose to receive OBI-ISM updates, we keep your email, optional name, consent notice, source and consent time for that purpose. You may receive two guide follow-ups during the next five days and, if selected by an administrator, later updates. You can withdraw your choice using an unsubscribe link or by contacting us. Withdrawn guide contacts become eligible for cleanup after 30 days; cleanup occurs when a new guide subscription is received. Guide contacts are kept separate from the reader newsletter list.</p>
+      <p>Journal and reader-newsletter emails require a separate opt-in on the account security page using a verified email address. Creating an account or buying an edition does not subscribe you. You can change this preference on that page or unsubscribe from an email.</p>
       <h2>Advertising measurement</h2>
       <p>With your permission, we use advertising tools such as Meta Pixel and Google Ads to measure visits and checkout activity and improve advertising. These providers may use cookies and receive browser and page information under their own policies. You can decline or change your choice at any time. Advertising tracking is not required to use your edition. We respect Global Privacy Control and Do Not Track signals.</p>
       <p><button type="button" id="marketing-preferences">Change advertising cookie preferences</button></p>
@@ -131,8 +135,8 @@
       </p>
       <p><a href="/delete-account">Request account deletion</a></p>
     </main>
-    <script src="assets/js/custom/ad-tracking-20261206.js"></script>
+    <script src="assets/js/custom/ad-tracking-20261206.js?v=funnel20261213"></script>
     <script>document.getElementById("marketing-preferences").addEventListener("click", function () { window.OBI_META.preferences(); });</script>
-    <script src="assets/js/custom/clean-url.js"></script>
+    <script src="assets/js/custom/clean-url.js?v=funnel20261213"></script>
   </body>
 </html>

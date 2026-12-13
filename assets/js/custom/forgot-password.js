@@ -43,7 +43,8 @@
       setMessage(message, "Enter a valid email address.");
       return;
     }
-    setMessage(message, "");
+    const activeMessage = resetForm.hidden ? message : resetMessage;
+    setMessage(activeMessage, "");
     send.disabled = true;
     if (resend) resend.disabled = true;
     send.textContent = "SENDING...";
@@ -55,7 +56,9 @@
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not send the reset code.");
-      showReset(value, data.testCode ? `Local test code: ${data.testCode}` : "");
+      showReset(value, data.testCode
+        ? `Local test code: ${data.testCode}`
+        : "If an account exists for that email, a reset code has been sent. Check your inbox and spam folder.");
       notify(
         data.testCode
           ? "Local test code generated."
@@ -64,7 +67,7 @@
       );
       if (data.testCode) codeInput.value = data.testCode;
     } catch (error) {
-      setMessage(message, error.message || "Could not send the reset code.");
+      setMessage(activeMessage, error.message || "Could not send the reset code.");
       notify(error.message || "Could not send the reset code.", "error");
     } finally {
       send.disabled = false;

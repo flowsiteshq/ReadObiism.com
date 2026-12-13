@@ -296,6 +296,9 @@ Optional, not currently configured (features fail closed):
 | `OBI_STRIPE_REQUIRE_LIVE` | `1` requires live Stripe mode |
 | `OBI_PUBLIC_APP_URL` | defaults to `https://readobiism.com` |
 | `PAYSTACK_API_BASE` | defaults to `https://api.paystack.co` |
+| `META_CAPI_ACCESS_TOKEN` | server-side Meta purchase events are paused even if this is set; consent-based browser Pixel remains available |
+
+**Security headers:** GitHub Pages ignores `_headers`. Production headers are applied at the Cloudflare edge with `node scripts/apply-cloudflare-headers.mjs`; see `docs/CLOUDFLARE-HEADERS.md`. The script needs a separate API token with Zone:Read and Zone:Transform Rules:Edit. Do not put that token in Worker secrets.
 
 **Bulk code key:** do not rotate `BULK_CODE_ENCRYPTION_KEY` while paid bulk orders exist. The key decrypts the recovery copy of every shared code; rotating it makes existing codes unrecoverable. Export/recover outstanding codes first.
 

@@ -9,14 +9,42 @@ const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (character
 })[character]);
 
 export function decisionGuideEmail({ name, unsubscribe }) {
-  const subject = 'Your OBI-ISM guide to thoughtful decisions';
+  const subject = 'Your OBI-ISM guide: 7 questions for lasting success';
   const intro = name ? `Hello ${name}, here is the guide you requested.` : 'Here is the guide you requested.';
   const footerHtml = unsubscribe ? `<p style="font-size:12px;color:#746c5f">You also chose to receive OBI-ISM updates. <a href="${escapeHtml(unsubscribe)}">Unsubscribe</a> at any time.</p>` : '';
   return {
     subject,
-    html: emailShell({ subject, preheader: 'Seven questions for making better decisions.', eyebrow: 'A GIFT FOR YOUR JOURNEY', title: 'Seven questions to consider.', intro, ctaLabel: 'READ YOUR GUIDE', ctaUrl: 'https://readobiism.com/guide.html', footerNote: 'You received this email because you requested the OBI-ISM guide.', footerHtml }),
+    html: emailShell({ subject, preheader: 'Seven questions for lasting success and thoughtful decisions.', eyebrow: 'A GUIDE FROM OBI-ISM', title: 'Seven questions for lasting success.', intro, ctaLabel: 'READ YOUR GUIDE', ctaUrl: 'https://readobiism.com/guide.html', footerNote: 'You received this email because you requested the OBI-ISM guide.', footerHtml }),
     text: `${intro}\n\nRead your guide: https://readobiism.com/guide.html${unsubscribe ? `\n\nUnsubscribe from updates: ${unsubscribe}` : ''}`,
   };
+}
+
+export function guideFollowUpEmail({ name, subject, message, ctaLabel, ctaUrl, unsubscribe }) {
+  const greeting = name ? `Hello ${name},` : 'Hello,';
+  const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+  const safeUnsubscribe = escapeHtml(unsubscribe);
+  const html = emailShell({
+    subject,
+    preheader: String(message).replace(/\s+/g, ' ').slice(0, 140),
+    badge: 'OBI-ISM',
+    eyebrow: 'IDEAS FOR LASTING SUCCESS',
+    title: subject,
+    intro: greeting,
+    ctaLabel: ctaLabel || 'EXPLORE THE DIGITAL EDITION',
+    ctaUrl: ctaUrl || 'https://readobiism.com/sales#edition',
+    contentHtml: `<p style="margin:0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:15px;line-height:1.7;color:#5f584c;">${safeMessage}</p>`,
+    footerNote: 'You are receiving this email because you requested the OBI-ISM guide and opted in to updates.',
+    footerHtml: `<p style="margin:12px 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;"><a href="${safeUnsubscribe}" style="color:#8b6a1c;text-decoration:underline;">Unsubscribe from OBI-ISM guide updates</a></p>`,
+  });
+  const text = [
+    greeting,
+    '',
+    message,
+    ...(ctaUrl ? ['', `${ctaLabel || 'Explore OBI-ISM'}: ${ctaUrl}`] : []),
+    '',
+    `Unsubscribe from updates: ${unsubscribe}`,
+  ].join('\n');
+  return { subject, html, text };
 }
 
 function emailShell({

@@ -21,7 +21,7 @@
       const table = $('newsletter-history'); table.replaceChildren();
       for (const item of data.campaigns || []) {
         const row = document.createElement('tr');
-        const values = [item.subject, item.kind === 'journal' ? 'Journal update' : item.audience === 'all' ? 'All readers' : 'One reader', item.created_at ? new Date(item.created_at).toLocaleString() : '', item.recipients || 0, item.sent || 0, item.pending || 0, item.attention || 0];
+        const values = [item.subject, item.kind === 'journal' ? 'Journal update' : item.audience === 'all' ? 'Subscribed readers' : 'One reader', item.created_at ? new Date(item.created_at).toLocaleString() : '', item.recipients || 0, item.sent || 0, item.pending || 0, item.attention || 0];
         for (const value of values) { const cell=document.createElement('td'); cell.textContent=String(value); row.append(cell); }
         if (Number(item.failed || 0) > 0) {
           const retry=document.createElement('button'); retry.type='button'; retry.className='outline-button'; retry.textContent='Retry failed'; retry.addEventListener('click',async()=>{retry.disabled=true;try{const response=await window.OBI_API.fetch('/api/admin/newsletters',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'retry_failed',campaignId:item.id})});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||'Retry failed.');status.textContent='Queued '+result.queued+' failed emails again.';await load()}catch(error){status.textContent=error.message||'Could not retry.'}finally{retry.disabled=false}});row.lastElementChild.append(' ',retry);
@@ -47,7 +47,7 @@
       const response=await window.OBI_API.fetch('/api/admin/newsletters',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
       if (response.status===401) { location.replace('/admin/login.html'); return; }
       const data=await response.json().catch(()=>({}));
-      if(!response.ok) { if ([400,403,404,503].includes(response.status)) sessionStorage.removeItem('obi-ism.pending-newsletter-request'); throw new Error(data.error || 'Could not queue the message.'); }
+      if(!response.ok) { if ([400,403,404,422,503].includes(response.status)) sessionStorage.removeItem('obi-ism.pending-newsletter-request'); throw new Error(data.error || 'Could not queue the message.'); }
       sessionStorage.removeItem('obi-ism.pending-newsletter-request');
       status.textContent = data.queued ? 'Queued for '+data.queued+' reader'+(data.queued===1?'':'s')+'.' : 'No eligible readers matched this message.';
       form.reset(); selectAudience(); requestId=makeId(); await load();

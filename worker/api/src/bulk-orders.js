@@ -6,6 +6,7 @@ import { bulkReceiptEmail, bulkCodesEmail } from "./email-templates.js";
 import { EDITION_SKU } from "./pricing.js";
 import { getPricing, getAccessDays, accessExpiry } from "./pricing-store.js";
 import { liveEdition } from "./edition-store.js";
+import { purchaseEventId, sanitizeAttribution, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext } from "./meta-capi.js";
 
 export const bulkOrdersSchema = `
 CREATE TABLE IF NOT EXISTS bulk_orders (
@@ -184,6 +185,8 @@ export async function createBulkOrderCheckout(
     typeof options.receiptEmail === "string" ? options.receiptEmail.trim().toLowerCase() : email;
   const buyerAccountId =
     typeof options.buyerAccountId === "string" ? options.buyerAccountId : null;
+  const attribution = sanitizeAttribution(options.attribution);
+  const adConsent = options.adConsent === true;
   if (!validEmail(email) || email.length > 254)
     return { status: 400, body: { error: "Enter a valid buyer email." } };
   if (
@@ -216,6 +219,7 @@ export async function createBulkOrderCheckout(
         body: { error: "Invalid discount. Enter 1-99%, approval note, and confirmation." },
       };
     const id = "bprod_" + randomHex(16);
+    if (adConsent) await saveMetaContext(env, id, options.userAgent || '');
     const reference = "bpo_" + randomHex(16);
     const quote = paystackQuote(price.unit, quantity, await isFeatureEnabled(env, "paystack_processing_charge"));
     const total = quote.total_minor;
@@ -281,6 +285,8 @@ export async function createBulkOrderCheckout(
             receipt_email: receiptEmail,
             subtotal_minor: String(quote.subtotal_minor),
             processing_fee_minor: String(quote.fee_minor),
+            ...(attribution ? { landing_page: attribution.landing_page, source: attribution.source, ...(attribution.campaign ? { utm_campaign: attribution.campaign } : {}), ...(attribution.content ? { utm_content: attribution.content } : {}) } : {}),
+            ...(adConsent ? { ad_consent: "1" } : {}),
             ...(buyerAccountId ? { buyer_account_id: buyerAccountId } : {}),
           },
         }),
@@ -328,6 +334,7 @@ export async function createBulkOrderCheckout(
         body: { error: "Invalid discount. Enter 1-99%, approval note, and confirmation." },
       };
     const id = "bprod_" + randomHex(16);
+    if (adConsent) await saveMetaContext(env, id, options.userAgent || '');
     const now = new Date().toISOString();
     const total = price.unit * quantity;
     await env.OBI_DB.batch([
@@ -379,6 +386,8 @@ export async function createBulkOrderCheckout(
         ...(buyerAccountId ? { "metadata[buyer_account_id]": buyerAccountId } : {}),
         "metadata[quantity]": String(quantity),
         "metadata[product_sku]": EDITION_SKU,
+        ...(attribution ? { "metadata[landing_page]": attribution.landing_page, "metadata[source]": attribution.source, ...(attribution.campaign ? { "metadata[utm_campaign]": attribution.campaign } : {}), ...(attribution.content ? { "metadata[utm_content]": attribution.content } : {}) } : {}),
+        ...(adConsent ? { "metadata[ad_consent]": "1" } : {}),
         "line_items[0][quantity]": String(quantity),
         "line_items[0][price_data][currency]": "usd",
         "line_items[0][price_data][unit_amount]": String(price.unit),
@@ -554,6 +563,14 @@ async function sendBulkReceipt(env, orderId) {
   }
 }
 
+async function bulkConversionPayload(env, order) {
+  try {
+    const paidAt = order.paid_at || (await env.OBI_DB.prepare('SELECT paid_at FROM bulk_orders WHERE id=?').bind(order.id).first())?.paid_at;
+    if (!await mayReportPurchase(env, order.id, paidAt)) return null;
+    return { eventId: await purchaseEventId(order.id), currency: order.currency, value: Number((Number(order.total_minor) / 100).toFixed(2)), kind: 'bulk', copies: order.quantity };
+  } catch { return null; }
+}
+
 export async function verifyBulkOrderPayment(env, orderId) {
   if (!/^bprod_[a-f0-9]{32}$/.test(orderId || ""))
     return { status: 400, body: { error: "Invalid order." } };
@@ -577,7 +594,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
       }
       if (managed) {
         const sent = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
-        return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, codes_emailed: Boolean(sent), quantity: order.quantity } };
+        return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, codes_emailed: Boolean(sent), quantity: order.quantity, purchase: await bulkConversionPayload(env, order) } };
       }
       const code = await decryptCode(env, order.id, order.code_encrypted);
       await sendBulkReceipt(env, order.id).catch(() => {});
@@ -591,6 +608,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
           claims_open: Number(order.claims_open ?? 1),
           code,
           quantity: order.quantity,
+          purchase: await bulkConversionPayload(env, order),
           ...seatData,
         },
       };
@@ -634,6 +652,11 @@ export async function verifyBulkOrderPayment(env, orderId) {
           return { status: 400, body: { error: "Payment does not match order." } };
         }
         const code = await issueCode(env, order);
+        const eventId = await purchaseEventId(order.id);
+        await saveOrderAttribution(env, order.id, "bulk", tx.metadata, new Date().toISOString());
+        if (String(tx.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {
+          await dispatchMetaCapiPurchase(env, { orderId: order.id, eventId, currency: order.currency, value: Number((Number(order.total_minor) / 100).toFixed(2)), orderKind: "bulk", sourceUrl: "https://readobiism.com/bulk" });
+        }
         await sendBulkReceipt(env, order.id).catch(() => {});
         const seatData =
           env.OBI_BULK_INDIVIDUAL_SEATS === "1" ? await seatsForOrder(env, order.id) : {};
@@ -645,6 +668,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
             claims_open: Number(order.claims_open ?? 1),
             code,
             quantity: order.quantity,
+            purchase: await bulkConversionPayload(env, order),
             ...seatData,
           },
         };
@@ -690,6 +714,11 @@ export async function verifyBulkOrderPayment(env, orderId) {
           return { status: 400, body: { error: "Payment does not match order." } };
         }
         const code = await issueCode(env, order);
+        const eventId = await purchaseEventId(order.id);
+        await saveOrderAttribution(env, order.id, "bulk", session.metadata, new Date().toISOString());
+        if (String(session.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {
+          await dispatchMetaCapiPurchase(env, { orderId: order.id, eventId, currency: order.currency, value: Number((Number(order.total_minor) / 100).toFixed(2)), orderKind: "bulk", sourceUrl: "https://readobiism.com/bulk" });
+        }
         await sendBulkReceipt(env, order.id).catch(() => {});
         const seatData =
           env.OBI_BULK_INDIVIDUAL_SEATS === "1" ? await seatsForOrder(env, order.id) : {};
@@ -701,6 +730,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
             claims_open: Number(order.claims_open ?? 1),
             code,
             quantity: order.quantity,
+            purchase: await bulkConversionPayload(env, order),
             ...seatData,
           },
         };

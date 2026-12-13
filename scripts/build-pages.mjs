@@ -1,12 +1,23 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const output = join(root, '.pages-output');
 const directories = ['assets', 'admin', 'auth', 'dashboard'];
 const rootExtensions = new Set(['.html', '.ico', '.png', '.svg', '.webp', '.jpg', '.jpeg', '.json', '.webmanifest', '.txt']);
-const forbidden = /(?:^\.|\.map$|\.(?:php|sql|sqlite|db|pem|key|p12|pfx|log|bak)$)/i;
+const forbidden = /(?:^\.|\.map$|\.(?:php|sql|sqlite|db|pem|key|p12|pfx|log|bak|md|markdown|doc|docx|pdf|scss|sass|less|zip|gz|tgz|tar)$)/i;
+const forbiddenNames = new Set(['package.json', 'package-lock.json', 'bower.json', 'composer.json', 'yarn.lock', 'railway.json']);
+// These are development sources, sample files, or unused media, not website
+// runtime files. Keep the public artifact limited to assets the site serves.
+const deniedDirectories = ['assets/docs', 'assets/img/cv', 'assets/media', 'assets/scss', 'assets/vendor/icon-packs'];
+const slashPath = value => value.split(/[\\/]/).join('/');
+function denied(value) {
+  const normalized = slashPath(value);
+  const name = normalized.split('/').pop() || '';
+  if (forbidden.test(name) || forbiddenNames.has(name)) return true;
+  return deniedDirectories.some(directory => normalized === directory || normalized.startsWith(directory + '/'));
+}
 
 if (!existsSync(join(root, 'index.html'))) throw new Error('Website index.html is missing.');
 const salesFile = join(root, 'sales.html');
@@ -21,11 +32,12 @@ if (existsSync(salesFile)) {
 rmSync(output, { recursive: true, force: true });
 mkdirSync(output, { recursive: true });
 for (const entry of readdirSync(root, { withFileTypes: true })) {
-  if (entry.isFile() && entry.name !== 'package.json' && rootExtensions.has(extname(entry.name).toLowerCase()) && !forbidden.test(entry.name)) {
+  if (entry.isFile() && rootExtensions.has(extname(entry.name).toLowerCase()) && !denied(entry.name)) {
     cpSync(join(root, entry.name), join(output, entry.name));
   }
 }
-// Copy _headers if present for Cloudflare Pages
+// Keep _headers in the artifact for hosts that support it. GitHub Pages does
+// not; production uses the Cloudflare response-header rule in docs/CLOUDFLARE-HEADERS.md.
 if (existsSync(join(root, '_headers'))) {
   cpSync(join(root, '_headers'), join(output, '_headers'));
 }
@@ -44,6 +56,23 @@ if (existsSync(join(root, 'sw.js'))) cpSync(join(root, 'sw.js'), join(output, 's
 for (const dir of directories) {
   const source = join(root, dir);
   if (!existsSync(source)) continue;
-  cpSync(source, join(output, dir), { recursive: true, dereference: false, filter: (path) => !forbidden.test(path.split(/[\\/]/).pop()) });
+  cpSync(source, join(output, dir), { recursive: true, dereference: false, filter: sourcePath => !denied(relative(root, sourcePath)) });
 }
-console.log('Created .pages-output with website files only. Review before publishing.');
+// Fail closed if a development file, sample document, or source-only asset
+// slips into the publish directory again.
+const leaked = [];
+function inspect(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    const rel = slashPath(relative(output, full));
+    if (entry.isDirectory()) {
+      if (deniedDirectories.includes(rel)) leaked.push(rel + '/');
+      else inspect(full);
+    } else if (/\.(?:md|markdown|docx?|pdf|scss|sass|less|map)$/i.test(entry.name) || forbiddenNames.has(entry.name)) {
+      leaked.push(rel);
+    }
+  }
+}
+inspect(output);
+if (leaked.length) throw new Error(`Publish artifact contains non-runtime files: ${leaked.slice(0, 10).join(', ')}`);
+console.log('Created .pages-output with publishable website files only. Review before publishing.');

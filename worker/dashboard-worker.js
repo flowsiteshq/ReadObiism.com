@@ -1,9 +1,10 @@
 import { publicTestimonials } from './api/src/testimonials.js';
 import { adConfig } from './api/src/ad-config.js';
-import { newsletterUnsubscribe, processNewsletterQueue } from './api/src/newsletters.js';
+import { newsletterUnsubscribe, processNewsletterQueue, newsletterPreferences } from './api/src/newsletters.js';
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
-import { requestGuide, unsubscribeGuide } from './api/src/guide-leads.js';
+import { requestGuide, unsubscribeGuide, processGuideQueue } from './api/src/guide-leads.js';
+import { sanitizeAttribution, purchaseEventId, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext, cleanupMetaContext } from './api/src/meta-capi.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
 import { hashDeviceToken, same } from "./api/src/security.js";
 import { publicBlog } from './api/src/blog.js';
@@ -122,7 +123,9 @@ CREATE INDEX IF NOT EXISTS account_password_resets_account_idx ON account_passwo
 CREATE TABLE IF NOT EXISTS request_limits (bucket TEXT PRIMARY KEY, window_start INTEGER NOT NULL, count INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS abuse_events (id TEXT PRIMARY KEY, route TEXT NOT NULL, limit_name TEXT NOT NULL, identity_hash TEXT NOT NULL, retry_after INTEGER NOT NULL, created_at TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS abuse_events_created_idx ON abuse_events(created_at);
-CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);`;
+CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
+CREATE TABLE IF NOT EXISTS order_attribution (order_id TEXT PRIMARY KEY, order_kind TEXT NOT NULL, landing_page TEXT NOT NULL, source TEXT NOT NULL, campaign TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', ad_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS reader_activations (checkout_session_id TEXT PRIMARY KEY, activated_at TEXT NOT NULL);`;
 
 const encoder = new TextEncoder();
 const json = (data, init = {}) =>
@@ -590,7 +593,7 @@ function expected(session) {
 async function activePurchase(env, sessionId) {
   await ensure(env);
   return env.OBI_DB.prepare(
-    "SELECT checkout_session_id,expires_at,edition_no FROM purchases WHERE checkout_session_id=? AND status='active' AND (expires_at IS NULL OR expires_at > ?)",
+    "SELECT checkout_session_id,expires_at,edition_no,amount_cents,currency,payment_intent_id,granted_at FROM purchases WHERE checkout_session_id=? AND status='active' AND (expires_at IS NULL OR expires_at > ?)",
   )
     .bind(sessionId, new Date().toISOString())
     .first();
@@ -1433,6 +1436,13 @@ async function checkout(request, env) {
     );
   }
 
+  const privacySignal = request.headers.get('sec-gpc') === '1' || request.headers.get('dnt') === '1';
+  const attribution = privacySignal ? null : sanitizeAttribution(body.attribution);
+  const adConsent = body.ad_consent === true && request.headers.get('sec-gpc') !== '1' && request.headers.get('dnt') !== '1';
+  const returnPage = body.return_page === "/sales" ? "/sales" : "/";
+  if (String(currency).toUpperCase() === "USD" && body.quoted_unit_minor !== undefined && (!Number.isSafeInteger(body.quoted_unit_minor) || body.quoted_unit_minor !== usdMinor))
+    return reply({ error: "The dollar price changed. Review the current price before continuing.", code: "price_changed" }, request, { status: 409 });
+
   if (String(currency).toUpperCase() === "NGN") {
     return paystackCheckout(
       request,
@@ -1445,6 +1455,8 @@ async function checkout(request, env) {
       purchaserEmail,
       body.quoted_total_minor,
       features.paystack_processing_charge,
+      attribution,
+      adConsent,
     );
   }
 
@@ -1457,7 +1469,7 @@ async function checkout(request, env) {
     mode: "payment",
     customer_email: receiptEmail,
     success_url: `${origin}/reader?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${origin}/?purchase=cancelled`,
+    cancel_url: `${origin}${returnPage}?purchase=cancelled#edition`,
     "metadata[product_sku]": SKU,
     "metadata[purchaser_email]": purchaserEmail,
     "metadata[receipt_email]": receiptEmail,
@@ -1472,13 +1484,20 @@ async function checkout(request, env) {
       "OBI-ISM: Building a Just Society Through Character",
     "line_items[0][price_data][product_data][tax_code]": "txcd_10302000",
   });
+  if (attribution) {
+    form.set("metadata[landing_page]", attribution.landing_page);
+    form.set("metadata[source]", attribution.source);
+    if (attribution.campaign) form.set("metadata[utm_campaign]", attribution.campaign);
+    if (attribution.content) form.set("metadata[utm_content]", attribution.content);
+  }
+  if (adConsent) form.set("metadata[ad_consent]", "1");
   if (cleanReaderName) {
     form.set("metadata[reader_name]", cleanReaderName);
     form.set("payment_intent_data[metadata][reader_name]", cleanReaderName);
   }
   if (gift) {
     form.set("success_url", `${origin}/gift-confirmation?session_id={CHECKOUT_SESSION_ID}`);
-    form.set("cancel_url", `${origin}/?purchase=cancelled&gift=1#edition`);
+    form.set("cancel_url", `${origin}${returnPage}?purchase=cancelled&gift=1#edition`);
     form.set("metadata[gift]", "1");
     form.set("metadata[gift_code]", gift.code);
     form.set("metadata[recipient_name]", gift.recipientName);
@@ -1495,6 +1514,7 @@ async function checkout(request, env) {
     body: form,
   });
   const result = await response.json();
+  if (response.ok && result.url && validSessionId(result.id) && adConsent) await saveMetaContext(env, result.id, request.headers.get('user-agent') || '');
   return response.ok && result.url && validSessionId(result.id)
     ? reply(
         {
@@ -1524,6 +1544,8 @@ async function paystackCheckout(
   purchaserEmail = email,
   quotedTotal = null,
   processingChargeEnabled = true,
+  attribution = null,
+  adConsent = false,
 ) {
   if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_"))
     return reply({ error: "Naira checkout is not configured" }, request, { status: 503 });
@@ -1561,6 +1583,8 @@ async function paystackCheckout(
         price_minor: String(ngnMinor),
         subtotal_minor: String(quote.subtotal_minor),
         processing_fee_minor: String(quote.fee_minor),
+        ...(attribution ? { landing_page: attribution.landing_page, source: attribution.source, ...(attribution.campaign ? { utm_campaign: attribution.campaign } : {}), ...(attribution.content ? { utm_content: attribution.content } : {}) } : {}),
+        ...(adConsent ? { ad_consent: "1" } : {}),
         ...(readerName ? { reader_name: readerName } : {}),
         ...(gift
           ? {
@@ -1581,6 +1605,7 @@ async function paystackCheckout(
       status: 502,
     });
   }
+  if (adConsent) await saveMetaContext(env, reference, request.headers.get('user-agent') || '');
 
   return reply(
     {
@@ -1816,6 +1841,17 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
     ).bind(reference, gift ? "UNBOUND" : metadata.device_hash, now),
   ]);
+  await saveOrderAttribution(env, reference, gift ? "gift" : "self", metadata, now);
+  if (!existing && String(metadata?.ad_consent || "") === "1" && Number(tx.amount) > 0) {
+    await dispatchMetaCapiPurchase(env, {
+      orderId: reference,
+      eventId: await purchaseEventId(reference),
+      currency: "NGN",
+      value: Number((Number(tx.amount) / 100).toFixed(2)),
+      orderKind: gift ? "gift" : "self",
+      sourceUrl: metadata?.landing_page === "sales" ? "https://readobiism.com/sales" : "https://readobiism.com/",
+    });
+  }
   if (gift) {
     if (existing) {
       const currentGift = await env.OBI_DB.prepare("SELECT code FROM gift_orders WHERE checkout_session_id=?").bind(reference).first();
@@ -1888,6 +1924,17 @@ async function recordCheckoutCompletion(event, env) {
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
     ).bind(session.id, deviceValue, now),
   ]);
+  await saveOrderAttribution(env, session.id, gift ? "gift" : "self", session.metadata, now);
+  if (result[1]?.meta?.changes && String(session.metadata?.ad_consent || "") === "1" && Number(amountCents) > 0) {
+    await dispatchMetaCapiPurchase(env, {
+      orderId: session.id,
+      eventId: await purchaseEventId(session.id),
+      currency: "USD",
+      value: Number((Number(amountCents) / 100).toFixed(2)),
+      orderKind: gift ? "gift" : "self",
+      sourceUrl: session.metadata?.landing_page === "sales" ? "https://readobiism.com/sales" : "https://readobiism.com/",
+    });
+  }
   if (gift) {
     await saveGiftOrder(env, gift, session.id, email);
     await sendGiftCodeEmail(env, gift);
@@ -2049,7 +2096,43 @@ async function claimReader(request, env) {
     return reply({ error: "This edition is already active on another device." }, request, {
       status: 409,
     });
+  await env.OBI_DB.prepare(
+    "INSERT OR IGNORE INTO reader_activations (checkout_session_id,activated_at) VALUES (?,?)",
+  )
+    .bind(sessionId, new Date().toISOString())
+    .run()
+    .catch(() => null);
   return reply({ access: true, deviceBound: true }, request);
+}
+
+async function purchaseConversionPayload(env, purchased, kind = "self") {
+  if (!purchased || Number(purchased.amount_cents) <= 0) return null;
+  const sid = String(purchased.checkout_session_id || "");
+  if (
+    !/^(cs_|obi_)/.test(sid) ||
+    sid.startsWith("cs_promo_") ||
+    sid.startsWith("obi_local") ||
+    sid.startsWith("obi_test")
+  ) {
+    return null;
+  }
+  const intent = String(purchased.payment_intent_id || "");
+  if (
+    intent.startsWith("local-bulk-test:") ||
+    intent.startsWith("bulk-order:") ||
+    intent.startsWith("bulk-seat:")
+  ) {
+    return null;
+  }
+  const currency = String(purchased.currency || "").toUpperCase();
+  if (!["NGN", "USD"].includes(currency)) return null;
+  if (!await mayReportPurchase(env, sid, purchased.granted_at)) return null;
+  return {
+    eventId: await purchaseEventId(sid),
+    currency,
+    value: Number((Number(purchased.amount_cents) / 100).toFixed(2)),
+    kind,
+  };
 }
 
 async function redeemLocalBulk(request, env) {
@@ -2241,6 +2324,9 @@ async function createBulkOrder(request, env) {
       receiptEmail,
       buyerAccountId: account.id,
       quotedTotalMinor: body.quoted_total_minor,
+      attribution: request.headers.get('sec-gpc') === '1' || request.headers.get('dnt') === '1' ? null : body.attribution,
+      adConsent: body.ad_consent === true && request.headers.get('sec-gpc') !== '1' && request.headers.get('dnt') !== '1',
+      userAgent: request.headers.get('user-agent') || '',
     },
   );
   return reply(result.body, request, { status: result.status });
@@ -2715,9 +2801,12 @@ async function giftStatus(request, env) {
       { status: 404 },
     );
   }
+  const active = await activePurchase(env, sessionId);
+  const purchaseMeta = active ? await purchaseConversionPayload(env, active, "gift") : null;
   return reply(
     {
-      paid: Boolean(await activePurchase(env, sessionId)),
+      paid: Boolean(active),
+      ...(purchaseMeta ? { purchase: purchaseMeta } : {}),
       gift: {
         code: gift.code,
         recipientName: gift.recipient_name,
@@ -3107,7 +3196,8 @@ async function readerSearch(request, env) {
   await ensure(env);
   const ipLimited = await enforceLimit(request, env, "reader", "reader-ip", clientIp(request));
   if (ipLimited) return ipLimited;
-  if (!(await activePurchase(env, sessionId))) return accessDenied(env, request, sessionId);
+  const activeRow = await activePurchase(env, sessionId);
+  if (!activeRow) return accessDenied(env, request, sessionId);
   const deviceHash = await hashDeviceToken(deviceToken);
   const device = await env.OBI_DB.prepare("SELECT device_hash FROM reader_devices WHERE checkout_session_id=?").bind(sessionId).first();
   if (!device || !same(device.device_hash, deviceHash))
@@ -3137,7 +3227,8 @@ async function reader(request, env) {
   await ensure(env);
   const ipLimited = await enforceLimit(request, env, "reader", "reader-ip", clientIp(request));
   if (ipLimited) return ipLimited;
-  if (!(await activePurchase(env, sessionId))) return accessDenied(env, request, sessionId);
+  const activeRow = await activePurchase(env, sessionId);
+  if (!activeRow) return accessDenied(env, request, sessionId);
   const deviceHash = await hashDeviceToken(deviceToken);
   const boundDevice = await env.OBI_DB.prepare(
     "SELECT device_hash,metadata_json FROM reader_devices WHERE checkout_session_id=?",
@@ -3219,11 +3310,13 @@ async function reader(request, env) {
       : "";
   const editionLabel =
     purchase?.edition_label || (Number.isInteger(bookEditionNo) && bookEditionNo > 0 ? `Edition ${bookEditionNo}` : "");
+  const purchaseMeta = giftLicense ? null : await purchaseConversionPayload(env, activeRow, "self");
   return reply(
     {
       title: "OBI-ISM",
       subtitle: "Building a Just Society Through Character",
       authors: "Eze Echesi & Mpamugo",
+      ...(purchaseMeta ? { purchase: purchaseMeta } : {}),
       license: {
         email: licenseEmail,
         phone: licensePhone,
@@ -3258,10 +3351,11 @@ export {
 };
 
 export default {
-  scheduled(controller, env, ctx) { ctx.waitUntil(processNewsletterQueue(env)); },
-  async fetch(request, env) {
+  scheduled(controller, env, ctx) { ctx.waitUntil(Promise.allSettled([processNewsletterQueue(env), processGuideQueue(env), cleanupMetaContext(env)])); },
+  async fetch(request, env, ctx) {
     try {
-      return await handleRequest(request, env);
+      const runtimeEnv = ctx && typeof ctx.waitUntil === 'function' ? Object.assign(Object.create(env), { OBI_WAIT_UNTIL: ctx.waitUntil.bind(ctx) }) : env;
+      return await handleRequest(request, runtimeEnv);
     } catch (error) {
       // Never let an exception surface as an opaque Cloudflare 1101 page:
       // the browser cannot parse that, so the UI shows a generic failure.
@@ -3358,6 +3452,13 @@ async function handleRequest(request, env) {
     return changeAccountPassword(request, env);
   if (path === "/api/account/access" && request.method === "GET")
     return accountAccess(request, env);
+  if (path === "/api/account/newsletter" && ['GET', 'POST'].includes(request.method)) {
+    const account = await accountFromRequest(request, env);
+    const response = await newsletterPreferences(request, env, account);
+    const headers = new Headers(response.headers);
+    for (const [key, value] of Object.entries(cors(request))) headers.set(key, value);
+    return new Response(response.body, { status: response.status, headers });
+  }
   if (path === "/api/account/verify/request" && request.method === "POST") {
     const account = await accountFromRequest(request, env);
     if (!account) return reply({ error: "Sign in required" }, request, { status: 401 });

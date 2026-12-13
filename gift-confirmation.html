@@ -84,10 +84,10 @@
         <p class="note" id="redeem-note"></p>
       </div>
       <div id="error" class="error" hidden></div>
-      <div class="footer-links"><a href="/">Back to OBI-ISM</a><a href="/redeem">Redeem a code</a><a href="mailto:sensei30002003@gmail.com?subject=OBI-ISM%20gift%20support">Gift support</a></div>
+      <div class="footer-links"><a href="/">Back to OBI-ISM</a><a href="/redeem">Redeem a code</a><a href="mailto:admin@readobiism.com?subject=OBI-ISM%20gift%20support">Gift support</a></div>
     </section>
   </main>
-  <script src="assets/js/custom/obi-api.js"></script><script>
+  <script src="assets/js/custom/obi-api.js"></script><script src="assets/js/custom/ad-tracking-20261206.js?v=funnel20261213" data-no-banner="1"></script><script>
     (() => {
       const apiFetch = window.OBI_API.fetch;
       const params = new URLSearchParams(location.search);
@@ -175,7 +175,7 @@
           try {
             const response = await apiFetch(`/api/gift?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store" });
             const body = await response.json().catch(() => ({}));
-            if (response.ok && body.gift) return render(body.gift);
+            if (response.ok && body.gift) { if (body.paid && body.purchase?.eventId) { try { window.OBI_META?.track("purchase_confirmed", body.purchase); } catch {} } return render(body.gift); }
             if (response.status !== 404) lastError = body.error || "We could not load your gift yet.";
           } catch {
             lastError = "We could not reach the gift service.";
@@ -188,5 +188,5 @@
       void load();
     })();
   </script>
-<script src="assets/js/custom/clean-url.js"></script></body>
+<script src="assets/js/custom/clean-url.js?v=funnel20261213"></script></body>
 </html>

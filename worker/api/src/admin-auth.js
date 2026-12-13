@@ -1,5 +1,5 @@
 import { adminTestimonials } from './testimonials.js';
-import { adConfig, saveAdConfig } from './ad-config.js';
+import { adConfigStatus, saveAdConfig } from './ad-config.js';
 import { adminReporting } from './reporting.js';
 import { adminNewsletters } from './newsletters.js';
 import { adminGuideLeads } from './guide-leads.js';
@@ -100,14 +100,14 @@ export async function handleAdminAuth(request, env) {
     } catch {}
     if (path === '/api/admin/reporting') return adminReporting(request, env, sess);
     if (path === '/api/admin/ad-config') {
-      if (request.method === 'GET') return json(await adConfig(env));
+      if (request.method === 'GET') return json(await adConfigStatus(env));
       if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({error:'Request not allowed.'},403);
-      try { return json(await saveAdConfig(env, await request.json(), sess.admin_email)); } catch (error) { return json({error:error.message || 'Invalid settings.'},400); }
+      try { await saveAdConfig(env, await request.json(), sess.admin_email); return json(await adConfigStatus(env)); } catch (error) { return json({error:error.message || 'Invalid settings.'},400); }
     }
     if (path === '/api/admin/testimonials') return adminTestimonials(request, env);
     if (path === '/api/admin/blog') return adminBlog(request, env);
     if (path === '/api/admin/newsletters') return adminNewsletters(request, env, sess);
-    if (path === '/api/admin/guide-leads') return adminGuideLeads(request, env);
+    if (path === '/api/admin/guide-leads') return adminGuideLeads(request, env, sess);
     if (path === '/api/admin/readers/password-reset') {
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
       if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'Request not allowed.' }, 403);

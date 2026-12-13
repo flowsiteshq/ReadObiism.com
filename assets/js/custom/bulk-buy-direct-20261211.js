@@ -44,7 +44,11 @@
     if (provider === 'paystack' && (!latestQuote || latestQuote.quantity !== quantity)) { message('Wait for the Paystack total and review it before continuing.'); return; }
     submitting = true; $('submit').disabled = true; message('Preparing checkout...');
     try {
-      const response = await api('/api/bulk', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ email:$('buyer-email').value.trim(), quantity, provider, ...(provider === 'paystack' ? { quoted_total_minor:latestQuote.total_minor } : {}) }) });
+      let attribution = null;
+      try { attribution = window.OBI_ANALYTICS?.attribution?.() || null; } catch {}
+      let adConsent = false;
+      try { adConsent = !navigator.globalPrivacyControl && navigator.doNotTrack !== '1' && window.doNotTrack !== '1' && localStorage.getItem('obi-ism.marketing-consent') === 'yes'; } catch {}
+      const response = await api('/api/bulk', { method:'POST', headers:{ 'content-type':'application/json' }, body:JSON.stringify({ email:$('buyer-email').value.trim(), quantity, provider, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(provider === 'paystack' ? { quoted_total_minor:latestQuote.total_minor } : {}) }) });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) { if (result.code === 'price_changed') { estimate(); throw new Error('The Paystack total changed. Review the updated price before continuing.'); } throw new Error(result.error || 'Please try again.'); }
       const url = new URL(result.checkout_url);

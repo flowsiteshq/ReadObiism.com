@@ -72,7 +72,7 @@
       const body = await response.json().catch(() => ({}));
       if (!response.ok && response.status === 409 && mode === "register" && /account already exists/i.test(body.error || "")) {
         setMode("login");
-        message.textContent = "An account already exists for this email. Sign in to continue.";
+        message.textContent = `An account already exists for this ${isEmail ? "email" : "phone number"}. Sign in to continue.`;
         password.focus();
         return;
       }
@@ -96,12 +96,19 @@
         try { pendingReader = sessionStorage.getItem("obi-ism.reader-return") || ""; } catch { /* No pending payment return. */ }
         if (!/^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(pendingReader)) {
           message.textContent = "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-          if (checkoutLink) checkoutLink.hidden = false;
+          if (checkoutLink) {
+        checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition";
+        checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →";
+        checkoutLink.hidden = false;
+      }
           if (supportLink) supportLink.hidden = false;
           return;
         }
       }
       if (Object.prototype.hasOwnProperty.call(destinations, next)) {
+        if (next === "checkout") {
+          try { window.OBI_ANALYTICS?.track("checkout_auth_completed"); } catch {}
+        }
         location.assign(destinations[next]);
         return;
       }
@@ -120,7 +127,11 @@
       message.textContent = mode === "register"
         ? "Your account is ready. Get the edition to start reading."
         : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-      if (checkoutLink) checkoutLink.hidden = false;
+      if (checkoutLink) {
+        checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition";
+        checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →";
+        checkoutLink.hidden = false;
+      }
       if (supportLink && mode === "login") supportLink.hidden = false;
     } catch (error) {
       message.textContent = error instanceof TypeError

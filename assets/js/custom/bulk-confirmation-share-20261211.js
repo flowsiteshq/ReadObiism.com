@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const $ = (id) => document.getElementById(id);
   const api = window.OBI_API.fetch;
   const incoming = new URLSearchParams(location.search).get("order");
@@ -154,6 +154,7 @@
       const response = await api("/api/bulk/verify", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order_id: order }) });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || "Could not verify this order.");
+      if (data.status === "paid" && data.purchase?.eventId) { try { window.OBI_META?.track("purchase_confirmed", data.purchase); } catch {} }
       if (data.status === 'paid' && data.managed_by_admin) {
         $('code-panel').hidden = true;
         $('seat-panel').hidden = true;

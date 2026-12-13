@@ -2,6 +2,15 @@
 // Production and the local proxy use the same origin. Other loopback previews
 // use the explicitly configured local proxy; no live API is selected locally.
 (() => {
+  // Admin surfaces must never be clickjackable. The edge header rule is the
+  // primary control; this breaks out of or hides a frame when loaded directly.
+  if (/^\/(?:admin|dashboard)\//.test(location.pathname)) {
+    try {
+      if (window.top !== window.self) window.top.location = window.self.location.href;
+    } catch {
+      document.documentElement.hidden = true;
+    }
+  }
   const base = (location.protocol === "http:" && ["127.0.0.1", "localhost"].includes(location.hostname) && location.port !== "5514")
     ? "http://127.0.0.1:5514"
     : "";
