@@ -216,7 +216,9 @@ test('phone buyer uses a real receipt email without changing the login identity'
     assert.equal(verified.status, 200, await verified.clone().text());
     const body = await verified.json();
     assert.equal(body.status, 'paid');
-    assert.match(body.code, /^OBI-BULK-[A-F0-9]{48}$/);
+    assert.equal(body.code, undefined);
+    assert.equal(body.individual_codes.length, 2);
+    assert.ok(body.individual_codes.every((entry) => /^\d{5}$/.test(entry.code)));
   } finally {
     globalThis.fetch = originalFetch;
   }

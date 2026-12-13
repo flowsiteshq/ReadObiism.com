@@ -260,6 +260,9 @@ export async function createBulkOrderCheckout(
         JSON.stringify({ quantity, currency: "NGN", total }),
         now,
       ),
+      ...(quantity <= MAX_INDIVIDUAL_SEATS ? [env.OBI_DB.prepare(
+        "INSERT INTO bulk_order_events (id,order_id,event_type,actor,details,created_at) VALUES (?,?,?,?,?,?)",
+      ).bind("boe_" + randomHex(12), id, "short_codes_auto_on_paid", actor, JSON.stringify({ quantity }), now)] : []),
     ]);
     try {
       const api = String(env.PAYSTACK_API_BASE || "https://api.paystack.co").replace(/\/+$/, "");
@@ -371,6 +374,9 @@ export async function createBulkOrderCheckout(
         JSON.stringify({ quantity, currency: "USD", total }),
         now,
       ),
+      ...(quantity <= MAX_INDIVIDUAL_SEATS ? [env.OBI_DB.prepare(
+        "INSERT INTO bulk_order_events (id,order_id,event_type,actor,details,created_at) VALUES (?,?,?,?,?,?)",
+      ).bind("boe_" + randomHex(12), id, "short_codes_auto_on_paid", actor, JSON.stringify({ quantity }), now)] : []),
     ]);
     try {
       const origin = env.OBI_PUBLIC_APP_URL || "https://readobiism.com";
@@ -572,6 +578,52 @@ async function bulkConversionPayload(env, order) {
   } catch { return null; }
 }
 
+async function individualCodesForBuyer(env, orderId) {
+  const rows = await env.OBI_DB.prepare(
+    "SELECT seat_no,token_encrypted,status FROM bulk_seats WHERE order_id=? ORDER BY seat_no",
+  ).bind(orderId).all();
+  const codes = [];
+  for (const row of rows.results || []) {
+    let code = "";
+    if (row.status === "available") {
+      try { code = await decryptCode(env, `${orderId}:seat:${row.seat_no}`, row.token_encrypted); }
+      catch { /* Keep the unavailable code hidden if recovery fails. */ }
+    }
+    codes.push({ number: Number(row.seat_no), code, status: row.status });
+  }
+  return codes;
+}
+
+async function individualCodeFulfillment(env, order) {
+  const [auto, requested, alreadyGenerated] = await Promise.all([
+    env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_auto_on_paid' LIMIT 1").bind(order.id).first(),
+    env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_conversion_requested' LIMIT 1").bind(order.id).first(),
+    env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first(),
+  ]);
+  if (!auto && !requested && !alreadyGenerated) return null;
+
+  let generatedNow = false;
+  let generated = alreadyGenerated;
+  if (!generated) {
+    const result = await generateBulkShortCodes(env, order.id, auto ? "payment-fulfillment" : "authorized-order-conversion");
+    generated = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
+    if (!generated) return { pending: true, error: result.body?.error || "Your payment is confirmed. We are preparing your individual codes; please check again shortly." };
+    generatedNow = true;
+  }
+
+  let emailed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
+  if (!emailed && !generatedNow) {
+    await sendBulkCodesEmail(env, order.id, "payment-fulfillment-retry").catch(() => {});
+    emailed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
+  }
+  if (!emailed) await sendBulkReceipt(env, order.id).catch(() => {});
+  return {
+    managed_by_admin: true,
+    individual_codes: await individualCodesForBuyer(env, order.id),
+    codes_emailed: Boolean(emailed),
+  };
+}
+
 export async function verifyBulkOrderPayment(env, orderId) {
   if (!/^bprod_[a-f0-9]{32}$/.test(orderId || ""))
     return { status: 400, body: { error: "Invalid order." } };
@@ -585,19 +637,9 @@ export async function verifyBulkOrderPayment(env, orderId) {
   if (order.status === "paid") {
     await markMarketingLeadPurchased(env,order.buyer_email,{product:"OBI-ISM Bulk Order",currency:order.currency,amount_minor:Number(order.total_minor),provider:order.provider,granted_at:order.paid_at||order.updated_at,reference:order.id}).catch(()=>{});
     try {
-      let managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
-      if (!managed) {
-        const requested = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_conversion_requested' LIMIT 1").bind(order.id).first();
-        if (requested) {
-          const conversion = await generateBulkShortCodes(env, order.id, 'authorized-order-conversion');
-          managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
-          if (!managed) return { status: conversion.status, body: conversion.body };
-        }
-      }
-      if (managed) {
-        const sent = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_emailed' LIMIT 1").bind(order.id).first();
-        return { status: 200, body: { order_id: order.id, status: 'paid', managed_by_admin: true, codes_emailed: Boolean(sent), quantity: order.quantity, purchase: await bulkConversionPayload(env, order) } };
-      }
+      const fulfillment = await individualCodeFulfillment(env, order);
+      if (fulfillment?.pending) return { status: 503, body: { status: 'paid', message: fulfillment.error } };
+      if (fulfillment) return { status: 200, body: { order_id: order.id, status: 'paid', ...fulfillment, quantity: order.quantity, purchase: await bulkConversionPayload(env, order) } };
       const code = await decryptCode(env, order.id, order.code_encrypted);
       await sendBulkReceipt(env, order.id).catch(() => {});
       const seatData =
@@ -660,6 +702,9 @@ export async function verifyBulkOrderPayment(env, orderId) {
         if (String(tx.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {
           await dispatchMetaCapiPurchase(env, { orderId: order.id, eventId, currency: order.currency, value: Number((Number(order.total_minor) / 100).toFixed(2)), orderKind: "bulk", sourceUrl: "https://readobiism.com/bulk" });
         }
+        const fulfillment = await individualCodeFulfillment(env, order);
+        if (fulfillment?.pending) return { status: 503, body: { status: 'paid', message: fulfillment.error } };
+        if (fulfillment) return { status: 200, body: { order_id: order.id, status: 'paid', ...fulfillment, quantity: order.quantity, purchase: await bulkConversionPayload(env, order) } };
         await sendBulkReceipt(env, order.id).catch(() => {});
         const seatData =
           env.OBI_BULK_INDIVIDUAL_SEATS === "1" ? await seatsForOrder(env, order.id) : {};
@@ -723,6 +768,9 @@ export async function verifyBulkOrderPayment(env, orderId) {
         if (String(session.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {
           await dispatchMetaCapiPurchase(env, { orderId: order.id, eventId, currency: order.currency, value: Number((Number(order.total_minor) / 100).toFixed(2)), orderKind: "bulk", sourceUrl: "https://readobiism.com/bulk" });
         }
+        const fulfillment = await individualCodeFulfillment(env, order);
+        if (fulfillment?.pending) return { status: 503, body: { status: 'paid', message: fulfillment.error } };
+        if (fulfillment) return { status: 200, body: { order_id: order.id, status: 'paid', ...fulfillment, quantity: order.quantity, purchase: await bulkConversionPayload(env, order) } };
         await sendBulkReceipt(env, order.id).catch(() => {});
         const seatData =
           env.OBI_BULK_INDIVIDUAL_SEATS === "1" ? await seatsForOrder(env, order.id) : {};
