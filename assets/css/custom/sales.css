@@ -211,3 +211,126 @@ html{scroll-behavior:smooth}
   .sales-lead-body form{gap:7px}
 }
 @media(prefers-reduced-motion:reduce){.sales-lead-popup{backdrop-filter:none}}
+
+/* Keep the sales experience aligned with the publication's ink, cream and gold palette. */
+.sales-page{--sales-paper:#f7f1e4;--sales-ink:#17140e;--sales-muted:#514b40;--sales-gold:#e9c46a}
+.sales-page .sales-eyebrow{color:#755617;line-height:1.5}
+.sales-page .sales-hero .sales-eyebrow,
+.sales-page .sales-central-question .sales-eyebrow,
+.sales-page .sales-final .sales-eyebrow{color:var(--sales-gold)}
+.sales-page .sales-hero h1{font-size:clamp(40px,4.8vw,64px);line-height:1.08;max-width:16ch}
+.sales-page .sales-hero p:not(.sales-eyebrow){color:#f2eee5}
+.sales-page .sales-positioning,
+.sales-page .sales-author,
+.sales-page .sales-application{background:#eee8db;color:var(--sales-ink)}
+.sales-page .sales-positioning{border-color:#d9cfbc}
+.sales-page .sales-principles article,
+.sales-page .sales-parts article{border-color:#c8b99b}
+.sales-page .sales-parts span{color:#755617}
+.sales-page .sales-parts h3{color:var(--sales-ink);line-height:1.25}
+.sales-page .sales-parts p{color:#514b40;font-size:15px;line-height:1.65}
+.sales-page .sales-author>div>p:not(.sales-eyebrow){color:#423c32}
+.sales-page .sales-application h2,
+.sales-page .sales-who h2{max-width:780px}
+.sales-page .sales-audience-grid{gap:0 32px}
+.sales-page .sales-audience-grid article{padding:20px 0;border-color:#c8b99b}
+.sales-page .sales-audience-grid h3{text-transform:none;line-height:1.3}
+.sales-page .sales-audience-grid p{color:#514b40}
+.sales-page .edition{background:#e8ddc4;color:var(--sales-ink)}
+.sales-page .edition .section-label{color:#755617}
+.sales-page .edition h2{max-width:13ch;font-size:clamp(36px,4.5vw,58px);line-height:1.06}
+.sales-page .edition .edition-grid{gap:clamp(32px,6vw,76px)}
+.sales-page .edition .purchase-box{background:#fcf8ef;border-color:#d6c9ae;box-shadow:0 20px 55px -38px rgba(23,20,14,.5)}
+.sales-page .sales-faq summary{line-height:1.5}
+.sales-page .sales-sticky-primary{color:#17140e}
+@media(max-width:760px){
+  .sales-page .sales-hero h1{font-size:clamp(34px,9vw,46px)}
+  .sales-page .sales-section{padding-top:56px;padding-bottom:56px}
+  .sales-page .sales-audience-grid{grid-template-columns:1fr;gap:0}
+  .sales-page .sales-parts{gap:22px}
+  .sales-page .edition h2{font-size:clamp(34px,8.5vw,42px)}
+  .sales-page .edition .edition-grid{gap:28px}
+  .sales-page .sales-sticky-bar:not([hidden]){bottom:max(12px,env(safe-area-inset-bottom))}
+}
+
+/* One deliberate palette and rhythm across the whole sales journey. */
+.sales-page{
+  --sales-paper:#f7f3e9;
+  --sales-ink:#17140e;
+  --sales-muted:#514b40;
+  --sales-gold:#e9c46a;
+  --sales-soft:#eee8db;
+  --sales-line:#d9cfbc;
+  --sales-dark:#151c21;
+  background:var(--sales-paper);
+  color:var(--sales-ink);
+}
+.sales-header,.sales-footer,.sales-hero,.sales-quote,.sales-final{background:var(--sales-dark)}
+.sales-positioning,.sales-author,.sales-application,.sales-page .edition{background:var(--sales-soft);color:var(--sales-ink)}
+.sales-positioning,.sales-who,.sales-guide,.sales-faq{border-color:var(--sales-line)}
+.sales-page .sales-eyebrow{color:#755617;line-height:1.5}
+.sales-hero .sales-eyebrow,.sales-quote .sales-eyebrow,.sales-final .sales-eyebrow{color:var(--sales-gold)}
+.sales-page .sales-hero h1{max-width:15ch;line-height:1.06}
+.sales-page .sales-positioning p:last-child,.sales-page .sales-author>div>p:not(.sales-eyebrow){max-width:72ch;color:#39352e;line-height:1.75}
+.sales-section{padding-top:76px;padding-bottom:76px}
+.sales-section h2,.sales-guide h2,.sales-quote h2,.sales-faq h2{max-width:20ch}
+.sales-section>p:not(.sales-eyebrow),.sales-quote>div>p:not(.sales-eyebrow),.sales-guide>div>p:not(.sales-eyebrow){max-width:72ch}
+.sales-principles{gap:18px;margin-top:34px}
+.sales-principles article{
+  min-width:0;
+  padding:20px 20px 22px;
+  border:1px solid var(--sales-line);
+  border-top:3px solid #b58a2d;
+  border-radius:8px;
+  background:#fffaf0;
+}
+.sales-principles span,.sales-parts span{color:#755617}
+.sales-principles h3{margin-top:12px;line-height:1.2}
+.sales-principles p,.sales-audience-grid p,.sales-parts p{color:var(--sales-muted);line-height:1.65}
+.sales-parts{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.sales-parts article{
+  min-width:0;
+  padding:20px 22px;
+  border:1px solid var(--sales-line);
+  border-top:3px solid #b58a2d;
+  border-radius:8px;
+  background:#fffaf0;
+}
+.sales-parts h3{color:var(--sales-ink);line-height:1.25}
+.sales-audience-grid{gap:0 28px}
+.sales-audience-grid article{border-color:#c9beaa}
+.sales-audience-grid h3{line-height:1.3}
+.sales-central-question{background:var(--sales-dark);color:#fff}
+.sales-central-question blockquote{max-width:28ch;line-height:1.25}
+.sales-author{padding:64px 0}
+.sales-application{padding:68px 0}
+.sales-page .edition .edition-grid{align-items:center}
+.sales-page .edition .purchase-box{background:#fffaf0;border:1px solid #d4c7ac;border-radius:12px}
+.sales-page .edition .purchase-box .price{color:var(--sales-ink)}
+.sales-guide{align-items:start;gap:clamp(32px,5vw,64px);padding-top:64px;padding-bottom:64px}
+.sales-guide form{max-width:520px}
+.sales-guide input:not([type=checkbox]){border-color:#a9a08e}
+.sales-faq details{max-width:880px;border-color:var(--sales-line)}
+.sales-final{color:#fff}
+.sales-final .sales-wrap{max-width:900px}
+.sales-page .sales-primary{background:var(--sales-gold);color:#17140e;border-radius:4px}
+.sales-page a:focus-visible,.sales-page button:focus-visible,.sales-page input:focus-visible,.sales-page summary:focus-visible{outline-color:#8b6519}
+@media(max-width:900px){
+  .sales-four-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sales-principles:not(.sales-four-cards){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sales-audience-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+  .sales-section{padding-top:54px;padding-bottom:54px}
+  .sales-principles,.sales-principles:not(.sales-four-cards){grid-template-columns:1fr;gap:12px}
+  .sales-four-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .sales-principles article{padding:17px}
+  .sales-parts{grid-template-columns:1fr;gap:12px}
+  .sales-parts article{padding:18px}
+  .sales-guide{padding-top:42px;padding-bottom:42px}
+  .sales-application{padding:48px 0}
+  .sales-author{padding:48px 0}
+}
+@media(max-width:420px){
+  .sales-four-cards,.sales-audience-grid{grid-template-columns:1fr}
+}
