@@ -1,9 +1,10 @@
+import { recordMarketingActivity } from './marketing-leads.js';
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store'}});
-const events=new Set(['page_view','preface_view','guide_signup','checkout_attempt','checkout_opened','checkout_review','checkout_sign_in','checkout_auth_completed','checkout_price_changed','checkout_duplicate','checkout_invalid_email','checkout_quote_failed','checkout_failed','checkout_cancelled','checkout_review_cancelled','checkout_gift_details','checkout_resume']);
-const pages=new Set(['landing','sales','guide','journal','article','bulk','sign_in']);
+const events=new Set(['page_view','scroll_50','preface_view','guide_signup','guide_delivered','lead_captured','lead_popup_shown','lead_popup_dismissed','lead_popup_cta','checkout_attempt','checkout_details_completed','checkout_opened','payment_initialized','payment_handoff','payment_initialization_failed','payment_success','purchase_recorded','edition_unlocked','reader_opened','payment_verification_failed','payment_timeout','checkout_review','checkout_sign_in','checkout_auth_completed','checkout_price_changed','checkout_duplicate','checkout_invalid_email','checkout_quote_failed','checkout_failed','checkout_cancelled','checkout_review_cancelled','checkout_gift_details','checkout_resume']);
+const pages=new Set(['landing','sales','guide','journal','article','bulk','sign_in','reader']);
 const currencies=new Set(['NGN','USD','none']);
 const modes=new Set(['self','gift','bulk','none']);
-const sources=new Set(['meta','google','whatsapp','email','direct','other','unknown']);
+const sources=new Set(['meta','google','youtube','tiktok','whatsapp','email','organic','direct','other','unknown']);
 const initialized=new WeakSet();
 let lastTrimDay="";
 async function ensure(db){
@@ -21,12 +22,15 @@ export async function recordAnalytics(request,env){
  if(Number(request.headers.get('content-length')||0)>1024)return json({error:'Request too large'},413);
  const raw=await request.text();if(raw.length>1024)return json({error:'Request too large'},413);
  let data;try{data=JSON.parse(raw)}catch{return json({error:'Invalid request'},400)}
- if(!data||!events.has(data.event)||!(pages.has(data.page)||(typeof data.page==='string'&&data.page.length<=130&&/^article:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.page)))||!currencies.has(data.currency)||!modes.has(data.mode)||!/^[a-f0-9]{32}$/.test(data.visitor||''))return json({error:'Invalid event'},400);
+  if(!data||!events.has(data.event)||!(pages.has(data.page)||(typeof data.page==='string'&&data.page.length<=130&&/^article:[a-z0-9]+(?:-[a-z0-9]+)*$/.test(data.page)))||!currencies.has(data.currency)||!modes.has(data.mode)||!/^[a-f0-9]{32}$/.test(data.visitor||''))return json({error:'Invalid event'},400);
  if(request.headers.get('sec-gpc')==='1'||request.headers.get('dnt')==='1'||request.cf?.botManagement?.verifiedBot||/bot|crawler|spider|headlesschrome/i.test(request.headers.get('user-agent')||''))return new Response(null,{status:204});
  const db=env.OBI_DB;await ensure(db);const day=lagosDay();
  await db.prepare('INSERT INTO analytics_counts(day,event,page,currency,mode,total) VALUES (?,?,?,?,?,1) ON CONFLICT(day,event,page,currency,mode) DO UPDATE SET total=total+1').bind(day,data.event,data.page,data.currency,data.mode).run();
- const source=sources.has(data.source)?data.source:'unknown';
- if(['page_view','preface_view','guide_signup','checkout_attempt','checkout_opened'].includes(data.event))await db.prepare('INSERT INTO analytics_sources(day,event,source,total) VALUES (?,?,?,1) ON CONFLICT(day,event,source) DO UPDATE SET total=total+1').bind(day,data.event,source).run();
+  const source=sources.has(data.source)?data.source:'unknown';
+   if(['page_view','scroll_50','preface_view','guide_signup','lead_captured','lead_popup_shown','lead_popup_dismissed','lead_popup_cta','checkout_attempt','checkout_details_completed','checkout_opened','payment_initialized','payment_handoff','payment_success','edition_unlocked','reader_opened'].includes(data.event))await db.prepare('INSERT INTO analytics_sources(day,event,source,total) VALUES (?,?,?,1) ON CONFLICT(day,event,source) DO UPDATE SET total=total+1').bind(day,data.event,source).run();
+  if(data.visitor_key) {
+   try { await recordMarketingActivity(env,{event:data.event,visitor_key:data.visitor_key,page:data.page,currency:data.currency,mode:data.mode,source,medium:data.medium,campaign:data.campaign,content:data.content,term:data.term,ad_set:data.ad_set,ad:data.ad,landing_page:data.landing_page}); } catch {}
+  }
  if(data.event==='page_view')await db.prepare('INSERT OR IGNORE INTO analytics_visitors(day,visitor) VALUES (?,?)').bind(day,data.visitor).run();
  if(lastTrimDay!==day){try{const cutoff=lagosDay(new Date(Date.now()-90*86400000));await db.prepare('DELETE FROM analytics_counts WHERE day<=?').bind(cutoff).run();await db.prepare('DELETE FROM analytics_visitors WHERE day<=?').bind(cutoff).run();await db.prepare('DELETE FROM analytics_sources WHERE day<=?').bind(cutoff).run();lastTrimDay=day}catch{}}
  return new Response(null,{status:204,headers:{'cache-control':'no-store'}});

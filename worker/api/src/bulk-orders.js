@@ -5,6 +5,7 @@ import { isFeatureEnabled } from "./feature-flags.js";
 import { bulkReceiptEmail, bulkCodesEmail } from "./email-templates.js";
 import { EDITION_SKU } from "./pricing.js";
 import { getPricing, getAccessDays, accessExpiry } from "./pricing-store.js";
+import { markMarketingLeadPurchased } from "./marketing-leads.js";
 import { liveEdition } from "./edition-store.js";
 import { purchaseEventId, sanitizeAttribution, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext } from "./meta-capi.js";
 
@@ -582,6 +583,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
   if (order.revoked_at)
     return { status: 409, body: { error: "This bulk code has been revoked. Contact support." } };
   if (order.status === "paid") {
+    await markMarketingLeadPurchased(env,order.buyer_email,{product:"OBI-ISM Bulk Order",currency:order.currency,amount_minor:Number(order.total_minor),provider:order.provider,granted_at:order.paid_at||order.updated_at,reference:order.id}).catch(()=>{});
     try {
       let managed = await env.OBI_DB.prepare("SELECT 1 AS present FROM bulk_order_events WHERE order_id=? AND event_type='short_codes_generated' LIMIT 1").bind(order.id).first();
       if (!managed) {
@@ -652,6 +654,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
           return { status: 400, body: { error: "Payment does not match order." } };
         }
         const code = await issueCode(env, order);
+        await markMarketingLeadPurchased(env,order.buyer_email,{product:"OBI-ISM Bulk Order",currency:order.currency,amount_minor:Number(order.total_minor),provider:"paystack",granted_at:new Date().toISOString(),reference:order.id}).catch(()=>{});
         const eventId = await purchaseEventId(order.id);
         await saveOrderAttribution(env, order.id, "bulk", tx.metadata, new Date().toISOString());
         if (String(tx.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {
@@ -714,6 +717,7 @@ export async function verifyBulkOrderPayment(env, orderId) {
           return { status: 400, body: { error: "Payment does not match order." } };
         }
         const code = await issueCode(env, order);
+        await markMarketingLeadPurchased(env,order.buyer_email,{product:"OBI-ISM Bulk Order",currency:order.currency,amount_minor:Number(order.total_minor),provider:"stripe",granted_at:new Date().toISOString(),reference:order.id}).catch(()=>{});
         const eventId = await purchaseEventId(order.id);
         await saveOrderAttribution(env, order.id, "bulk", session.metadata, new Date().toISOString());
         if (String(session.metadata?.ad_consent || "") === "1" && Number(order.total_minor) > 0) {

@@ -34,4 +34,5 @@
 /privacy /privacy.html 200
 /refund /refund.html 200
 /delete-account /delete-account.html 200
+/admin/leads /admin/leads.html 200
 /404 /404.html 200

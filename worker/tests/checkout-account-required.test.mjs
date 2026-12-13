@@ -38,11 +38,28 @@ function database() {
 }
 
 
-test('guest checkout requires an account for Paystack and Stripe', async () => {
+test('guest checkout can initialize Paystack and Stripe without pre-payment account creation', async () => {
+  const { setFeatureFlag } = await import('../api/src/feature-flags.js');
   const db=database(), env={ OBI_DB:db, PAYSTACK_SECRET_KEY:'sk_test_fixture', OBI_STRIPE_SECRET_KEY:'sk_test_fixture' };
-  for (const currency of ['NGN','USD']) {
-    const res=await worker.fetch(new Request('https://readobiism.com/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'buyer@example.test',device_token:'b'.repeat(48),currency})}),env);
-    assert.equal(res.status,401,await res.clone().text());
-    assert.equal((await res.json()).code,'account_required');
+  await setFeatureFlag(env, 'paystack_processing_charge', false, 'admin@example.test');
+  const previous = globalThis.fetch, calls=[];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url:String(url), body:init?.body });
+    return String(url).includes('stripe.com')
+      ? Response.json({ id:'cs_test_abcdefghijklmnop', url:'https://checkout.stripe.com/test' })
+      : Response.json({ status:true, data:{ authorization_url:'https://checkout.paystack.com/test' } });
+  };
+  try {
+    for (const currency of ['NGN','USD']) {
+      const res=await worker.fetch(new Request('https://readobiism.com/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'buyer@example.test',device_token:'b'.repeat(48),currency})}),env);
+      assert.equal(res.status,200,await res.clone().text());
+      const checkout=await res.json();
+      assert.equal(checkout.currency,currency);
+    }
+    assert.equal(calls.length,2);
+    assert.match(calls[0].url,/api\.paystack\.co\/transaction\/initialize/);
+    assert.match(calls[1].url,/api\.stripe\.com\/v1\/checkout\/sessions/);
+  } finally {
+    globalThis.fetch=previous;
   }
 });

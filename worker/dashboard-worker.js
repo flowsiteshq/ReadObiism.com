@@ -4,6 +4,7 @@ import { newsletterUnsubscribe, processNewsletterQueue, newsletterPreferences } 
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
 import { requestGuide, unsubscribeGuide, processGuideQueue } from './api/src/guide-leads.js';
+import { markMarketingLeadPurchased, facebookLeadWebhook, marketingLeadStatus } from './api/src/marketing-leads.js';
 import { sanitizeAttribution, purchaseEventId, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext, cleanupMetaContext } from './api/src/meta-capi.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
 import { hashDeviceToken, same } from "./api/src/security.js";
@@ -1345,7 +1346,6 @@ async function checkout(request, env) {
           .slice(0, 80)
       : "";
   const signedIn = await accountFromRequest(request, env);
-  if (!signedIn) return reply({ error: "Sign in or create an account before checkout.", code: "account_required" }, request, { status: 401 });
   const suppliedReceiptEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   const receiptEmail = suppliedReceiptEmail || signedIn?.email || "";
   if (!validReceiptEmail(receiptEmail)) {
@@ -1356,6 +1356,8 @@ async function checkout(request, env) {
   // The receipt address is deliberately separate from the login identity.
   // A phone account keeps its internal address for ownership; the buyer's
   // real email is used only by the payment provider and for contact.
+  // The payment email is the guest buyer identity. Existing authenticated
+  // accounts retain their account identity (notably phone-only accounts).
   const purchaserEmail = signedIn?.email || receiptEmail;
   if (!validDeviceToken(deviceToken))
     return reply({ error: "A secure reader device is required" }, request, { status: 400 });
@@ -1542,7 +1544,7 @@ async function paystackCheckout(
   pricing = null,
   readerName = "",
   purchaserEmail = email,
-  quotedTotal = null,
+  quotedTotal = undefined,
   processingChargeEnabled = true,
   attribution = null,
   adConsent = false,
@@ -1551,11 +1553,14 @@ async function paystackCheckout(
     return reply({ error: "Naira checkout is not configured" }, request, { status: 503 });
   const baseMinor = pricing?.NGN?.minor || NAIRA_PRICE * 100;
   const quote = paystackQuote(baseMinor, 1, processingChargeEnabled);
-  if (!Number.isSafeInteger(quotedTotal) || quotedTotal !== quote.total_minor)
+  if (quotedTotal === undefined && quote.fee_minor > 0)
+    return reply({ error: "Review the secure payment total before continuing.", code: "price_review_required", requires_confirmation: true, quote }, request, { status: 409 });
+  if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal !== quote.total_minor))
     return reply({ error: "The Paystack total changed. Refresh the page and review the updated price before continuing.", code: "price_changed", quote }, request, { status: 409 });
   const ngnMinor = quote.total_minor;
 
   const reference = paystackReference();
+  const checkoutStartedAt = new Date().toISOString();
   const deviceHash = await hashDeviceToken(deviceToken);
   const origin = localPaystackTest(request, env) ? "http://127.0.0.1:5514" : publicOrigin(env);
   const callback = gift
@@ -1601,7 +1606,20 @@ async function paystackCheckout(
 
   const result = await response.json().catch(() => ({}));
   if (!response.ok || !result.status || !result.data?.authorization_url) {
-    return reply({ error: result.message || "Unable to start Naira checkout" }, request, {
+    const account = await accountFromRequest(request, env).catch(() => null);
+    console.error("Paystack checkout initialization failed", {
+      request_id: reference,
+      product: SKU,
+      currency: "NGN",
+      amount_minor: ngnMinor,
+      user: account?.id || "guest",
+      session: account ? "authenticated" : "anonymous",
+      provider: "paystack",
+      provider_status: response.status,
+      provider_response: String(result.message || "No provider message").slice(0, 300),
+      timestamp: checkoutStartedAt,
+    });
+    return reply({ error: "We could not start secure payment. Please try again." }, request, {
       status: 502,
     });
   }
@@ -1842,6 +1860,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
     ).bind(reference, gift ? "UNBOUND" : metadata.device_hash, now),
   ]);
   await saveOrderAttribution(env, reference, gift ? "gift" : "self", metadata, now);
+  if (!existing) await markMarketingLeadPurchased(env, email, { product: SKU, currency: "NGN", amount_minor: Number(tx.amount), provider: "paystack", granted_at: now, reference }).catch(() => {});
   if (!existing && String(metadata?.ad_consent || "") === "1" && Number(tx.amount) > 0) {
     await dispatchMetaCapiPurchase(env, {
       orderId: reference,
@@ -1925,6 +1944,7 @@ async function recordCheckoutCompletion(event, env) {
     ).bind(session.id, deviceValue, now),
   ]);
   await saveOrderAttribution(env, session.id, gift ? "gift" : "self", session.metadata, now);
+  if (result[1]?.meta?.changes) await markMarketingLeadPurchased(env, email, { product: SKU, currency: "USD", amount_minor: Number(amountCents), provider: "stripe", granted_at: now, reference: session.id }).catch(() => {});
   if (result[1]?.meta?.changes && String(session.metadata?.ad_consent || "") === "1" && Number(amountCents) > 0) {
     await dispatchMetaCapiPurchase(env, {
       orderId: session.id,
@@ -3379,6 +3399,12 @@ async function handleRequest(request, env) {
       .forEach((value) => devOrigins.add(value));
   }
   const path = new URL(request.url).pathname;
+  if (path === "/api/meta/lead-webhook") return facebookLeadWebhook(request, env);
+  if (path === "/api/marketing/lead-status") {
+    const limit = await consumeLimit(env, "analytics-ip", clientIp(request));
+    if (!limit.allowed) return json({ error:"Too many requests." },{status:429});
+    return marketingLeadStatus(request,env);
+  }
   if (path === "/api/internal/local-mysql/account") {
     const { applyLocalMysqlAccount } = await import("./api/src/local-mysql-sync.js");
     return applyLocalMysqlAccount(request, env, ensure);
@@ -3431,8 +3457,19 @@ async function handleRequest(request, env) {
     const discount = Number(query.get("discount") || 0);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000 || !Number.isInteger(discount) || discount < 0 || discount > 99)
       return reply({ error: "Invalid quantity or discount." }, request, { status: 400 });
-    const unit = Math.round((await getPricing(env)).NGN.minor * (100 - discount) / 100);
-    return reply(paystackQuote(unit, quantity, await isFeatureEnabled(env, "paystack_processing_charge")), request);
+    const reference = crypto.randomUUID();
+    const account = await accountFromRequest(request, env).catch(() => null);
+    const context = { request_id: reference, product: SKU, currency: "NGN", quantity, user: account?.id || "guest", session: account ? "authenticated" : "anonymous", provider: "internal-pricing", timestamp: new Date().toISOString() };
+    let amountMinor = null;
+    try {
+      const unit = Math.round((await getPricing(env)).NGN.minor * (100 - discount) / 100);
+      amountMinor = unit * quantity;
+      const quote = paystackQuote(unit, quantity, await isFeatureEnabled(env, "paystack_processing_charge"));
+      return reply(quote, request);
+    } catch (error) {
+      console.error("Paystack quote unavailable", { ...context, amount_minor: amountMinor, status: 503, provider_status: null, provider_response: "Internal calculation; payment provider not called", error: String(error?.message || error).slice(0, 240) });
+      return reply({ error: "Price is temporarily unavailable." }, request, { status: 503 });
+    }
   }
   if (path === "/api/account/register" && request.method === "POST")
     return registerAccount(request, env);

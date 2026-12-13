@@ -146,6 +146,43 @@ test('new checkouts quote the saved price', async () => {
   }
 });
 
+test('guest NGN checkout returns the authoritative fee for review when the browser quote is unavailable', async () => {
+  const db = database();
+  const env = { OBI_DB: db, PAYSTACK_SECRET_KEY: 'sk_test_fixture' };
+  const calls = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) });
+    return Response.json({ status: true, data: { authorization_url: 'https://checkout.paystack.com/test' } });
+  };
+  try {
+    const init = {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'https://readobiism.com' },
+      body: JSON.stringify({ email: 'guest@example.test', device_token: 'g'.repeat(48), currency: 'NGN' }),
+    };
+    const response = await worker.fetch(request('/api/checkout', init), env);
+    assert.equal(response.status, 409, await response.clone().text());
+    const review = await response.json();
+    assert.equal(review.code, 'price_review_required');
+    assert.equal(review.quote.total_minor, 719993);
+    assert.equal(calls.length, 0, 'provider is not called until the buyer reviews the fee');
+    const approved = await worker.fetch(request('/api/checkout', {
+      ...init,
+      body: JSON.stringify({ email: 'guest@example.test', device_token: 'g'.repeat(48), currency: 'NGN', quoted_total_minor: review.quote.total_minor }),
+    }), env);
+    assert.equal(approved.status, 200, await approved.clone().text());
+    const checkout = await approved.json();
+    assert.equal(checkout.amount, 7199.93);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].body.amount, 719993);
+    assert.equal(calls[0].body.metadata.purchaser_email, 'guest@example.test');
+    assert.equal(calls[0].body.metadata.product_sku, 'obi_ism_complete_edition');
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test('getPricing does not leak a stale value after an invalid stored row', async () => {
   const db = database();
   const env = { OBI_DB: db };

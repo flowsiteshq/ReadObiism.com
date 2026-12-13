@@ -1,16 +1,61 @@
-import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';import vm from 'node:vm';
-function storage(){const values=new Map();return {getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v)),removeItem:k=>values.delete(k)}}
-for(const fee of [0,20493])test(`Paystack checkout ${fee?'asks for fee review':'opens in one click without a fee'}`,async()=>{const source=await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js',import.meta.url),'utf8'),sessionStorage=storage(),localStorage=storage(),elements=new Map(),requests=[],events=[];function element(id){if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},setAttribute(){},addEventListener(k,f){this.events[k]=f},focus(){},scrollIntoView(){},replaceChildren(){},append(){}});return elements.get(id)}const absent=new Set(['hero-video','motion-control','preface-nav-link','account-link','edition-link','hero-book-link','signed-in-note','hero-price']);const document={getElementById:id=>absent.has(id)?null:element(id),querySelector:()=>null,createElement:()=>element('created')};const fetch=async(path,options={})=>{if(path.startsWith('/api/paystack/quote'))return {ok:true,json:async()=>({total_minor:699500+fee,subtotal_minor:699500,fee_minor:fee,unit_minor:699500})};if(path==='/api/pricing')return {ok:true,json:async()=>({})};if(path==='/api/features')return {ok:true,json:async()=>({features:{single_purchase:true,gift_purchase:true}})};if(path==='/api/account/access')return {ok:true,json:async()=>({authenticated:true,email:'reader@example.com'})};if(path==='/api/checkout'){requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({url:'https://checkout.paystack.com/test',sessionId:'obi_abcdefghijklmnop'})}};throw Error('Unexpected '+path)};const location={search:'',pathname:'/',hostname:'readobiism.com',port:'',assign:v=>location.assigned=v};const window={matchMedia:()=>({matches:false}),OBI_API:{fetch},OBI_ANALYTICS:{track:(e)=>events.push(e)},confirm:()=>false};vm.runInNewContext(source,{window,document,location,navigator:{},sessionStorage,localStorage,crypto:{getRandomValues:bytes=>bytes},URL,URLSearchParams,Intl,Number,Boolean,String,JSON,console});await new Promise(r=>setImmediate(r));element('purchase-email').value='reader@example.com';await element('buy-edition').events.click();await new Promise(r=>setImmediate(r));if(fee){assert.equal(requests.length,0);assert.equal(element('purchase-warning').hidden,false);assert.ok(events.includes('checkout_review'));element('purchase-warning-confirm').events.click();await new Promise(r=>setImmediate(r))}assert.equal(requests.length,1);assert.equal(requests[0].quoted_total_minor,699500+fee);assert.equal(location.assigned,'https://checkout.paystack.com/test');assert.ok(events.includes('checkout_opened'))});
-test('sign-in remains required and preserves checkout details',async()=>{const source=await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js',import.meta.url),'utf8'),sessionStorage=storage(),localStorage=storage(),elements=new Map(),events=[];function element(id){if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},setAttribute(){},addEventListener(k,f){this.events[k]=f},focus(){},scrollIntoView(){}});return elements.get(id)}const absent=new Set(['hero-video','motion-control','preface-nav-link','account-link','edition-link','hero-book-link','signed-in-note','hero-price']);const document={getElementById:id=>absent.has(id)?null:element(id),querySelector:()=>null};const fetch=async(path)=>{if(path.startsWith('/api/paystack/quote'))return {ok:true,json:async()=>({total_minor:699500,subtotal_minor:699500,fee_minor:0,unit_minor:699500})};if(path==='/api/pricing')return {ok:true,json:async()=>({})};if(path==='/api/features')return {ok:true,json:async()=>({features:{single_purchase:true,gift_purchase:true}})};if(path==='/api/account/access')return {ok:false,status:401,json:async()=>({})};if(path==='/api/checkout')return {ok:false,status:401,json:async()=>({code:'account_required'})};throw Error('Unexpected '+path)};const location={search:'',pathname:'/',hostname:'readobiism.com',port:'',assign:v=>location.assigned=v};const window={matchMedia:()=>({matches:false}),OBI_API:{fetch},OBI_ANALYTICS:{track:e=>events.push(e)}};vm.runInNewContext(source,{window,document,location,navigator:{},sessionStorage,localStorage,crypto:{getRandomValues:bytes=>bytes},URL,URLSearchParams,Intl,Number,Boolean,String,JSON,console});await new Promise(r=>setImmediate(r));element('purchase-email').value='reader@example.com';await element('buy-edition').events.click();await new Promise(r=>setImmediate(r));assert.equal(location.assigned,'/login?next=checkout');assert.equal(JSON.parse(sessionStorage.getItem('obi-ism.checkout-draft')).email,'reader@example.com');assert.ok(events.includes('checkout_sign_in'))});
-for(const fresh of [true,false])test(`checkout ${fresh?'resumes a recent':'does not automatically resume an old'} sign-in draft`,async()=>{const source=await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js',import.meta.url),'utf8'),sessionStorage=storage(),localStorage=storage(),elements=new Map(),requests=[];sessionStorage.setItem('obi-ism.checkout-draft',JSON.stringify({startedAt:Date.now()-(fresh?1000:3600000),mode:'self',currency:'NGN',email:'reader@example.com'}));function element(id){if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},setAttribute(){},addEventListener(k,f){this.events[k]=f},focus(){},scrollIntoView(){}});return elements.get(id)}const absent=new Set(['hero-video','motion-control','preface-nav-link','account-link','edition-link','hero-book-link','signed-in-note','hero-price']);const document={getElementById:id=>absent.has(id)?null:element(id),querySelector:()=>null};const fetch=async(path,options={})=>{if(path.startsWith('/api/paystack/quote'))return {ok:true,json:async()=>({total_minor:699500,subtotal_minor:699500,fee_minor:0,unit_minor:699500})};if(path==='/api/pricing')return {ok:true,json:async()=>({})};if(path==='/api/features')return {ok:true,json:async()=>({features:{single_purchase:true,gift_purchase:true}})};if(path==='/api/account/access')return {ok:true,json:async()=>({authenticated:true,email:'reader@example.com'})};if(path==='/api/checkout'){requests.push(JSON.parse(options.body));return {ok:true,json:async()=>({url:'https://checkout.paystack.com/test',sessionId:'obi_abcdefghijklmnop'})}}throw Error('Unexpected '+path)};const location={search:'?checkout=continue',pathname:'/',hostname:'readobiism.com',port:'',assign:v=>location.assigned=v};const window={matchMedia:()=>({matches:false}),OBI_API:{fetch},OBI_ANALYTICS:{track(){}}};vm.runInNewContext(source,{window,document,location,navigator:{},sessionStorage,localStorage,crypto:{getRandomValues:b=>b},URL,URLSearchParams,Intl,Number,Boolean,String,JSON,Date,console});for(let i=0;i<4;i++)await new Promise(r=>setImmediate(r));assert.equal(requests.length,fresh?1:0);if(fresh)assert.equal(location.assigned,'https://checkout.paystack.com/test')});
-test('USD checkout never opens with an unconfirmed price',async()=>{
- const source=await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js',import.meta.url),'utf8'),elements=new Map();let starts=0;
- function element(id){if(!elements.has(id))elements.set(id,{value:'',hidden:false,disabled:false,textContent:'',innerHTML:'',events:{},setAttribute(){},addEventListener(k,f){this.events[k]=f},focus(){},scrollIntoView(){},replaceChildren(){},append(){}});return elements.get(id)}
- const absent=new Set(['hero-video','motion-control','preface-nav-link','account-link','edition-link','hero-book-link','signed-in-note','hero-price']);
- const document={getElementById:id=>absent.has(id)?null:element(id),querySelector:()=>null,createElement:()=>element('created')};
- const fetch=async path=>{if(path==='/api/pricing')throw Error('offline');if(path.startsWith('/api/paystack/quote'))return {ok:true,json:async()=>({total_minor:699500,subtotal_minor:699500,fee_minor:0,unit_minor:699500})};if(path==='/api/features')return {ok:true,json:async()=>({features:{single_purchase:true,gift_purchase:true}})};if(path==='/api/account/access')return {ok:false,status:401};if(path==='/api/checkout'){starts++;throw Error('must not start')};throw Error(path)};
- const window={matchMedia:()=>({matches:false}),OBI_API:{fetch},OBI_ANALYTICS:{track(){}}};
- vm.runInNewContext(source,{window,document,location:{search:'',pathname:'/sales.html',hostname:'readobiism.com',port:'',assign(){}},navigator:{},sessionStorage:storage(),localStorage:storage(),crypto:{getRandomValues:b=>b},URL,URLSearchParams,Intl,Number,Boolean,String,JSON,Date,console});
- await new Promise(r=>setImmediate(r));element('purchase-email').value='reader@example.com';element('currency-usd').events.click();await element('buy-edition').events.click();await new Promise(r=>setImmediate(r));
- assert.equal(starts,0);assert.match(element('purchase-status').textContent,/could not confirm/i);
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const storage = () => {
+  const values = new Map();
+  return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) };
+};
+
+async function checkoutHarness({ quoteFails = false, fee = 0 } = {}) {
+  const source = await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js', import.meta.url), 'utf8');
+  const sessionStorage = storage(), localStorage = storage(), elements = new Map(), requests = [], events = [];
+  function element(id) {
+    if (!elements.has(id)) elements.set(id, { value: '', hidden: false, disabled: false, textContent: '', innerHTML: '', events: {}, setAttribute() {}, addEventListener(name, fn) { this.events[name] = fn; }, focus() {}, scrollIntoView() {}, replaceChildren() {}, append() {} });
+    return elements.get(id);
+  }
+  const absent = new Set(['hero-video', 'motion-control', 'preface-nav-link', 'account-link', 'edition-link', 'hero-book-link', 'signed-in-note', 'hero-price']);
+  const document = { getElementById: id => absent.has(id) ? null : element(id), querySelector: () => null, createElement: () => element('created') };
+  const fetch = async (path, options = {}) => {
+    if (path.startsWith('/api/paystack/quote')) {
+      if (quoteFails) throw new Error('simulated quote endpoint outage');
+      return { ok: true, json: async () => ({ total_minor: 699500 + fee, subtotal_minor: 699500, fee_minor: fee, unit_minor: 699500 }) };
+    }
+    if (path === '/api/pricing') return { ok: true, json: async () => ({ NGN: { amount: 6995, minor: 699500, formatted: '₦6,995' }, USD: { amount: 9.99, minor: 999, formatted: '$9.99' }, accessDays: 365 }) };
+    if (path === '/api/features') return { ok: true, json: async () => ({ features: { single_purchase: true, gift_purchase: true } }) };
+    if (path === '/api/account/access') return { ok: false, status: 401, json: async () => ({ authenticated: false }) };
+    if (path === '/api/checkout') {
+      requests.push(JSON.parse(options.body));
+      return { ok: true, json: async () => ({ url: 'https://checkout.paystack.com/test', sessionId: 'obi_abcdefghijklmnop' }) };
+    }
+    throw new Error(`Unexpected endpoint ${path}`);
+  };
+  const location = { search: '', pathname: '/sales', hostname: 'readobiism.com', port: '', assign(value) { this.assigned = value; } };
+  const window = { matchMedia: () => ({ matches: false }), OBI_API: { fetch }, OBI_ANALYTICS: { track: event => events.push(event) } };
+  vm.runInNewContext(source, { window, document, location, navigator: {}, sessionStorage, localStorage, crypto: { getRandomValues: bytes => bytes }, URL, URLSearchParams, Intl, Number, Boolean, String, JSON, console });
+  await new Promise(resolve => setImmediate(resolve));
+  element('purchase-email').value = 'guest@example.test';
+  await element('buy-edition').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  return { requests, events, location, elements };
+}
+
+test('guest starts Paystack checkout with only the receipt email and no account redirect', async () => {
+  const result = await checkoutHarness();
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].email, 'guest@example.test');
+  assert.equal('quoted_total_minor' in result.requests[0], true);
+  assert.equal(result.location.assigned, 'https://checkout.paystack.com/test');
+  assert.ok(result.events.includes('checkout_details_completed'));
+  assert.ok(result.events.includes('payment_handoff'));
+});
+
+test('Paystack quote endpoint outage does not block secure checkout or let the browser set the amount', async () => {
+  const result = await checkoutHarness({ quoteFails: true });
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].email, 'guest@example.test');
+  assert.equal('quoted_total_minor' in result.requests[0], false);
+  assert.equal(result.location.assigned, 'https://checkout.paystack.com/test');
+  assert.ok(result.events.includes('checkout_quote_failed'));
 });

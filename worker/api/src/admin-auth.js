@@ -3,6 +3,7 @@ import { adConfigStatus, saveAdConfig } from './ad-config.js';
 import { adminReporting } from './reporting.js';
 import { adminNewsletters } from './newsletters.js';
 import { adminGuideLeads } from './guide-leads.js';
+import { adminMarketingLeads, adminMarketingLeadDetail } from './marketing-leads.js';
 import { adminBlog } from './blog.js';
 // Separate administrator sessions. Never accept reader tokens as admin credentials.
 import { hashDeviceToken, same } from './security.js';
@@ -108,6 +109,11 @@ export async function handleAdminAuth(request, env) {
     if (path === '/api/admin/blog') return adminBlog(request, env);
     if (path === '/api/admin/newsletters') return adminNewsletters(request, env, sess);
     if (path === '/api/admin/guide-leads') return adminGuideLeads(request, env, sess);
+    if (path === '/api/admin/leads') return adminMarketingLeads(request, env, sess);
+    if (path.startsWith('/api/admin/leads/')) {
+      if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
+      return adminMarketingLeadDetail(request, env);
+    }
     if (path === '/api/admin/readers/password-reset') {
       if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
       if (!sameOrigin(request) || !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json')) return json({ error: 'Request not allowed.' }, 403);

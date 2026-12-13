@@ -1,8 +1,9 @@
 import { decisionGuideEmail, guideFollowUpEmail } from './email-templates.js';
+import { captureMarketingLead, recordMarketingActivity } from './marketing-leads.js';
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const notice = 'I would like to receive OBI-ISM emails, including two follow-ups in the next five days and future stories and updates. I can unsubscribe at any time.';
-const allowedSources = new Set(['sales', 'guide', 'landing', 'article']);
+const allowedSources = new Set(['sales', 'guide', 'landing', 'article', 'website_popup', 'free_guide', 'preface', 'facebook_lead_ad']);
 const schema = `CREATE TABLE IF NOT EXISTS guide_leads (
   email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', consent_notice TEXT NOT NULL,
   source TEXT NOT NULL, consented_at TEXT NOT NULL, unsubscribed_at TEXT,
@@ -146,6 +147,17 @@ export async function requestGuide(request, env) {
   const source = allowedSources.has(body.source) ? body.source : 'sales';
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || name.length > 80 || /[\r\n]/.test(name)) return json({ error: 'Enter a valid email and name.' }, 400);
   const consent = body.marketing === true;
+  const leadMagnet = typeof body.lead_magnet === 'string' ? body.lead_magnet : 'seven_questions_success';
+  try {
+    await captureMarketingLead(env, {
+      email, name, source, lead_magnet: leadMagnet, marketing: consent,
+      consent_source: consent ? source : '', privacy_policy_version: body.privacy_policy_version || '',
+      visitor_key: body.visitor_key || '', attribution: body.attribution || null,
+    });
+  } catch (error) {
+    console.error('Could not record guide lead', { source, error: String(error?.message || error).slice(0, 180), timestamp: new Date().toISOString() });
+    return json({ error: 'Your request could not be saved right now. Please try again.' }, 503);
+  }
   let unsubscribe = '';
   if (consent) {
     await ensureCampaigns(env.OBI_DB);
@@ -173,6 +185,9 @@ export async function requestGuide(request, env) {
       const response = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from: sender, to: [email], reply_to: 'admin@readobiism.com', subject: message.subject, html: message.html, text: message.text }), signal: AbortSignal.timeout(10000) });
       emailed = response.ok;
     } catch { /* The guide remains available directly even if delivery fails. */ }
+  }
+  if (emailed && /^[a-f0-9]{32}$/.test(body.visitor_key || '')) {
+    await recordMarketingActivity(env, { visitor_key: body.visitor_key, event: 'guide_delivered', page: 'sales', source: 'website_popup', campaign: body.attribution?.campaign || '' }).catch(() => {});
   }
   return json({ ok: true, emailed, marketing: consent, guideUrl: '/guide.html' });
 }

@@ -21,7 +21,9 @@ test('guide email is separate from optional marketing consent, with admin access
   let response = await worker.fetch(post('/api/guide/request', { email: 'reader@example.test', name: 'Reader', marketing: false }), env);
   assert.equal(response.status, 200); assert.equal((await response.json()).emailed, true);
   assert.equal(outgoing.length, 1); assert.ok(outgoing[0].html.includes('guide.html'));
-  assert.equal(db.raw.prepare("SELECT name FROM sqlite_master WHERE name='guide_leads'").get(), undefined, 'No contact is retained without marketing consent');
+  const captured = db.raw.prepare('SELECT email,marketing_consent,status FROM marketing_leads').get();
+  assert.equal(captured.email, 'reader@example.test'); assert.equal(captured.marketing_consent, 0, 'A guide request is recorded without opting into marketing');
+  assert.equal(db.raw.prepare('SELECT COUNT(*) AS total FROM guide_leads').get().total, 0, 'Unconsented contacts are not enrolled in email nurture');
   response = await worker.fetch(post('/api/guide/request', { email: 'reader@example.test', name: '<Reader>', marketing: true }), env);
   assert.equal(response.status, 200); assert.equal(outgoing.length, 2);
   assert.ok(!outgoing[1].html.includes('<Reader>'), 'The email escapes the visitor name');
@@ -57,7 +59,10 @@ test('sales checkout is the existing checkout and authentication return is restr
   assert.ok(sales.includes('PART IV'), 'Sales page should outline the four parts of the book');
   assert.ok(sales.includes('id="sales-sticky-bar"'), 'Sales page should include sticky mobile CTA bar');
   assert.ok(sales.includes('id="sales-hero-price"') && sales.includes('id="sales-final-price"'));
-  assert.equal((sales.match(/<details open><summary>/g) || []).length, 3, 'FAQ answers should be immediately visible');
+  assert.equal((sales.match(/<details><summary>/g) || []).length, 3, 'FAQ should disclose device and purchase details on demand');
+  assert.match(sales, /What can Peter Obi's life teach you about success\?/);
+  assert.match(sales, /A LIFE OBSERVED\. PRINCIPLES EXAMINED\. LESSONS TO APPLY\./);
+  assert.ok(!sales.includes('checkout-account-hint'), 'Guest checkout should not claim an account is required');
   assert.ok(sales.includes('id="signed-in-note" hidden'), 'Anonymous visitors must not see an account note');
   const source = await readFile(new URL('../../assets/js/custom/obi-api-checkout-20261119.js', import.meta.url), 'utf8');
   function destination(path) {
