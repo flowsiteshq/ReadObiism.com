@@ -65,6 +65,10 @@
     NGN: { amount: 6995, label: "₦6,995" },
     USD: { amount: 9.99, label: "$9.99" },
   };
+  let promotion = null;
+  let promotionTimer = null;
+  let promotionExpiredHandled = false;
+  let originalPricing = {};
   const formatPrice = (amount, code) => {
     try {
       return new Intl.NumberFormat(code === "NGN" ? "en-NG" : "en-US", {
@@ -120,32 +124,131 @@
     const naira = next === "NGN";
 
     document.getElementById("purchase-price").textContent = pricing[naira ? "NGN" : "USD"].label;
+    const original = originalPricing[next];
+    const originalEl = document.getElementById('purchase-original-price');
+    const discountEl = document.getElementById('purchase-discount');
+    const activeSale = promotion?.active && original && pricing[next].amount < Number(original.amount);
+    if (originalEl) { originalEl.textContent = original?.formatted || ''; originalEl.hidden = !activeSale; }
+    if (discountEl) { discountEl.textContent = activeSale ? `${promotion.percent}% OFF` : ''; discountEl.hidden = !activeSale; }
     document.getElementById("purchase-currency").textContent = naira ? "NGN" : "USD";
     document.getElementById("currency-ngn").setAttribute("aria-pressed", String(naira));
     document.getElementById("currency-usd").setAttribute("aria-pressed", String(!naira));
     hideWarning();
     restoreStatus();
   };
+  const formatPromotionCountdown = (endsAt) => {
+    const remaining = Math.max(0, new Date(endsAt).getTime() - Date.now());
+    const seconds = Math.floor(remaining / 1000);
+    const days = Math.floor(seconds / 86400);
+    const hours = Math.floor((seconds % 86400) / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = seconds % 60;
+    return days > 0 ? `${days}d ${hours}h ${minutes}m` : `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  };
+  const ensurePromotionMarkup = () => {
+    if (!document.getElementById('promotion-banner')) {
+      const anchor = document.querySelector('.sales-hero-note, .hero-foot, .sales-hero .sales-actions');
+      if (anchor) {
+        const banner = document.createElement(anchor.classList.contains('sales-hero-note') ? 'p' : 'div');
+        banner.id = 'promotion-banner';
+        banner.className = 'promotion-banner';
+        banner.innerHTML = '<strong data-promotion-name></strong><span data-promotion-percent></span><span> · Ends in <b data-promotion-countdown></b></span>';
+        anchor.parentNode.insertBefore(banner, anchor.nextSibling);
+      }
+    }
+    for (const code of ['NGN', 'USD']) {
+      const target = document.getElementById(`edition-${code.toLowerCase()}-price`);
+      if (!target) continue;
+      if (!document.getElementById(`original-${code.toLowerCase()}-price`)) {
+        const original = document.createElement('span');
+        original.id = `original-${code.toLowerCase()}-price`;
+        original.className = 'promotion-price-original';
+        original.hidden = true;
+        target.parentNode.insertBefore(original, target);
+      }
+      if (!document.getElementById(`discount-${code.toLowerCase()}-price`)) {
+        const discount = document.createElement('span');
+        discount.id = `discount-${code.toLowerCase()}-price`;
+        discount.className = 'promotion-discount';
+        discount.hidden = true;
+        target.parentNode.insertBefore(discount, target.nextSibling);
+      }
+    }
+    const purchase = document.getElementById('purchase-price');
+    if (purchase && !document.getElementById('purchase-original-price')) {
+      const original = document.createElement('span');
+      original.id = 'purchase-original-price';
+      original.className = 'promotion-price-original purchase-original-price';
+      original.hidden = true;
+      purchase.parentNode.insertBefore(original, purchase);
+      const discount = document.createElement('span');
+      discount.id = 'purchase-discount';
+      discount.className = 'promotion-discount purchase-discount';
+      discount.hidden = true;
+      purchase.parentNode.insertBefore(discount, purchase.nextSibling);
+    }
+  };
+  const renderPromotion = () => {
+    ensurePromotionMarkup();
+    const active = promotion?.active && promotion.endsAt && new Date(promotion.endsAt).getTime() > Date.now();
+    const banner = document.getElementById('promotion-banner');
+    if (banner) banner.hidden = !active;
+    if (!active && promotion?.active && !promotionExpiredHandled) {
+      promotionExpiredHandled = true;
+      if (typeof window.OBI_REFRESH_PRICING === 'function') void window.OBI_REFRESH_PRICING().catch(() => {});
+    }
+    if (active) {
+      document.querySelectorAll('[data-promotion-name]').forEach((element) => { element.textContent = promotion.name; });
+      document.querySelectorAll('[data-promotion-percent]').forEach((element) => { element.textContent = `${promotion.percent}% OFF`; });
+      document.querySelectorAll('[data-promotion-countdown]').forEach((element) => { element.textContent = formatPromotionCountdown(promotion.endsAt); });
+      if (!promotionTimer) promotionTimer = window.setInterval(renderPromotion, 1000);
+    } else if (promotionTimer) { window.clearInterval(promotionTimer); promotionTimer = null; }
+  };
+  const renderSalePrice = (code, original, sale) => {
+    const originalEl = document.getElementById(`original-${code.toLowerCase()}-price`);
+    const discountEl = document.getElementById(`discount-${code.toLowerCase()}-price`);
+    const active = promotion?.active && sale && sale.minor < original.minor;
+    if (originalEl) { originalEl.textContent = original.formatted; originalEl.hidden = !active; }
+    if (discountEl) { discountEl.textContent = active ? `${promotion.percent}% OFF` : ''; discountEl.hidden = !active; }
+    return active ? sale : original;
+  };
   const applyPricing = (data) => {
+    promotion = data?.promotion || null;
+    promotionExpiredHandled = false;
+    originalPricing = { NGN: data?.NGN || {}, USD: data?.USD || {} };
+    renderPromotion();
+    const sale = data?.sale || null;
+    const expectedNgnMinor = Number(sale?.NGN?.minor || data?.NGN?.minor);
+    if (paystackQuote && Number.isSafeInteger(expectedNgnMinor) && paystackQuote.unit_minor !== expectedNgnMinor) {
+      paystackQuote = null;
+      void refreshPaystackQuote(true);
+    }
     const duration = document.getElementById('edition-access-duration');
     if (duration && Number.isInteger(data?.accessDays) && data.accessDays > 0) duration.textContent = 'Edition access: ' + data.accessDays + ' days from purchase.';
     const transferSummary = document.getElementById("transfer-policy-summary");
     if (transferSummary && Number.isInteger(data?.transferFreeDays) && data.transferFreeDays >= 0) transferSummary.textContent = data.transferFreeDays === 0 ? "Device or browser transfer fees apply." : "Device or browser transfers are FREE within " + (data.transferFreeDays * 24) + " Hours after purchase. Thereafter, transfer fees apply.";
     for (const code of ["NGN", "USD"]) {
       if (code === "NGN" && paystackQuote) continue;
-      const amount = Number(data?.[code]?.amount);
+      const original = data?.[code] || {};
+      const chosen = renderSalePrice(code, original, sale?.[code]);
+      const amount = Number(chosen?.amount);
       if (Number.isFinite(amount) && amount > 0) {
         pricing[code] = {
           amount,
-          label: typeof data[code].formatted === "string" && data[code].formatted ? data[code].formatted : formatPrice(amount, code),
+          label: typeof chosen.formatted === "string" && chosen.formatted ? chosen.formatted : formatPrice(amount, code),
         };
         if (code === 'USD') usdPriceConfirmed = true;
       }
     }
-    document.getElementById("currency-ngn").textContent = `${pricing.NGN.label} NGN`;
-    document.getElementById("currency-usd").textContent = `${pricing.USD.label} USD`;
+    document.getElementById("currency-ngn").textContent = `${pricing.NGN.label} NGN · Paystack`;
+    document.getElementById("currency-usd").textContent = `${pricing.USD.label} USD · Stripe`;
     document.getElementById("edition-ngn-price").textContent = `${pricing.NGN.label} NGN`;
     document.getElementById("edition-usd-price").textContent = `${pricing.USD.label} USD`;
+    const purchaseOriginal = document.getElementById('purchase-original-price');
+    const purchaseDiscount = document.getElementById('purchase-discount');
+    const base = data?.[currency];
+    if (purchaseOriginal) { purchaseOriginal.textContent = base?.formatted || ''; purchaseOriginal.hidden = !promotion?.active; }
+    if (purchaseDiscount) { purchaseDiscount.textContent = promotion?.active ? `${promotion.percent}% OFF` : ''; purchaseDiscount.hidden = !promotion?.active; }
     const hero = document.getElementById("hero-price");
     if (hero) hero.textContent = `${pricing.USD.label} USD`;
     setCurrency(currency);
@@ -299,7 +402,7 @@
     resetButton();
     paystackQuotePromise = (async () => {
       try {
-        const response = await apiFetch("/api/paystack/quote?quantity=1", { cache: "no-store" });
+        const response = await apiFetch("/api/paystack/quote?quantity=1&promotion=edition", { cache: "no-store" });
         const quote = await response.json();
         if (!response.ok || !Number.isSafeInteger(quote.total_minor) || !Number.isSafeInteger(quote.subtotal_minor) || !Number.isSafeInteger(quote.fee_minor)) throw new Error("Price unavailable");
         paystackQuote = quote;

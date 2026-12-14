@@ -14,9 +14,12 @@
     }
     try {
       const data = await (window.OBI_PRICING_PROMISE || window.OBI_REFRESH_PRICING?.());
-      if (!data?.NGN?.formatted || !data?.USD?.formatted || !Number.isInteger(data.accessDays)) throw new Error();
-      if (heroPrice) heroPrice.textContent = `${data.NGN.formatted} NGN or ${data.USD.formatted} USD`;
-      if (finalPrice) finalPrice.textContent = `${data.NGN.formatted} NGN or ${data.USD.formatted} USD · ${data.accessDays}-day digital access`;
+      const sale = data.promotion?.active ? data.sale : null;
+      const ngn = sale?.NGN || data.NGN;
+      const usd = sale?.USD || data.USD;
+      if (!ngn?.formatted || !usd?.formatted || !Number.isInteger(data.accessDays)) throw new Error();
+      if (heroPrice) heroPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD`;
+      if (finalPrice) finalPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD · ${data.accessDays}-day digital access`;
       const accessEl = document.getElementById('sales-access-duration');
       if (accessEl) accessEl.textContent = `Access lasts ${data.accessDays} days from purchase.`;
       const transferStatus = document.getElementById('sales-transfer-status');

@@ -163,6 +163,14 @@
                 <label class="pricing-field" for="transfer-free-days"><span class="pricing-label">Free device transfer period</span><span class="pricing-input-wrap"><input id="transfer-free-days" type="number" min="0" max="3650" step="1" inputmode="numeric" value="3" required><span class="pricing-symbol" aria-hidden="true">days</span></span><span class="pricing-hint">Transfers are free during this many days after purchase. Afterward a transfer fee is shown before payment. Changes apply to existing and new purchases; 0 means every transfer is paid.</span></label>
               </div>
               <p class="pricing-preview" id="pricing-preview">Landing page: —</p>
+              <div class="promotion-settings">
+                <div class="panel-heading promotion-heading"><div><h3>Active promotion</h3><p>Set a named percentage discount and when it ends. Leave all three fields empty to clear it.</p></div><span class="tag">PUBLIC</span></div>
+                <div class="pricing-fields">
+                  <label class="pricing-field" for="promotion-name"><span class="pricing-label">Promotion name</span><input id="promotion-name" type="text" maxlength="80" placeholder="Christmas offer" autocomplete="off"><span class="pricing-hint">Shown on the landing and sales pages.</span></label>
+                  <label class="pricing-field" for="promotion-percent"><span class="pricing-label">Discount percentage</span><span class="pricing-input-wrap"><input id="promotion-percent" type="number" min="1" max="99" step="1" inputmode="numeric" placeholder="20"><span class="pricing-symbol" aria-hidden="true">%</span></span><span class="pricing-hint">The same percentage applies to NGN and USD.</span></label>
+                  <label class="pricing-field" for="promotion-ends-at"><span class="pricing-label">Promotion ends</span><input id="promotion-ends-at" type="datetime-local" autocomplete="off"><span class="pricing-hint">Visitors see a live countdown until this time.</span></label>
+                </div>
+              </div>
               <div class="pricing-actions">
                 <p id="pricing-message" class="payment-message" role="status" aria-live="polite"></p>
                 <button class="payment-save" id="save-pricing" type="submit">Save edition prices</button>

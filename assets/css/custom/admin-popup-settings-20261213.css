@@ -202,3 +202,7 @@ body{overflow-x:hidden}@media(min-width:801px){.layout{display:grid;grid-templat
 .sidebar nav .site-link{display:block;margin:14px 12px 8px;padding:0}.sidebar nav::-webkit-scrollbar{width:8px}.sidebar nav::-webkit-scrollbar-track{background:transparent}.sidebar nav::-webkit-scrollbar-thumb{background:#8b6a1c66;border-radius:999px}.sidebar nav{scrollbar-width:thin;scrollbar-color:#8b6a1c66 transparent}
 
 .sales-popup-settings-panel{margin-top:18px}.sales-popup-settings-form{display:grid;gap:8px;max-width:540px}.sales-popup-settings-form>label{font-size:12px;font-weight:800;color:#4d4437}.sales-popup-delay-field{display:flex;align-items:center;max-width:220px;overflow:hidden;border:1px solid #ddd6c9;border-radius:8px;background:#fff}.sales-popup-delay-field:focus-within{border-color:#c69b38;box-shadow:0 0 0 3px rgba(198,155,56,.18)}.sales-popup-delay-field input{width:100%;min-width:0;border:0;background:transparent;padding:11px 13px;font:inherit;font-size:15px;color:#17140e}.sales-popup-delay-field input:focus{outline:none}.sales-popup-delay-field span{padding:0 13px;color:#746c5f;font-size:12px;white-space:nowrap}.sales-popup-settings-form .pricing-hint{margin:2px 0 4px}
+ .promotion-settings{margin:24px 0 8px;padding:20px;border:1px solid rgba(213,172,71,.35);background:rgba(213,172,71,.06)}
+.promotion-heading{margin:0 0 16px;padding:0;border:0}
+.promotion-heading h3{margin:0 0 5px}
+.promotion-heading p{margin:0;color:#756d60;font-size:13px;line-height:1.5}
