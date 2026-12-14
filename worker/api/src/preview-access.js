@@ -28,7 +28,7 @@ export async function previewCatalog(db) {
   await ensurePreviewSchema(db);
   const rows = await db
     .prepare(
-      "SELECT section_id,label,title,kind,position FROM book_sections WHERE kind!='part' ORDER BY position ASC",
+      "SELECT section_id,label,title,kind,position FROM book_sections WHERE kind='chapter' ORDER BY position ASC",
     )
     .all();
   return (rows.results || []).map((row) => ({
@@ -42,7 +42,7 @@ export async function previewCatalog(db) {
 export async function createPreview(db, { email, sectionId, readerName = "" }) {
   await ensurePreviewSchema(db);
   const section = await db
-    .prepare("SELECT section_id,label,title,kind FROM book_sections WHERE section_id=? AND kind!='part'")
+    .prepare("SELECT section_id,label,title,kind FROM book_sections WHERE section_id=? AND kind='chapter'")
     .bind(sectionId)
     .first();
   if (!section) return { ok: false, error: "Choose an available chapter." };
@@ -84,7 +84,7 @@ export async function previewForAccount(db, id, email) {
 
 export async function previewExcerpt(db, sectionId) {
   const section = await db
-    .prepare("SELECT section_id,label,title,kind,paragraphs_json FROM book_sections WHERE section_id=? AND kind!='part'")
+    .prepare("SELECT section_id,label,title,kind,paragraphs_json FROM book_sections WHERE section_id=? AND kind='chapter'")
     .bind(sectionId)
     .first();
   if (!section) return null;
