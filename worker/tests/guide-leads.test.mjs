@@ -49,8 +49,9 @@ test('guide email is separate from optional marketing consent, with admin access
 test('sales checkout is the existing checkout and authentication return is restricted', async () => {
   const home = await readFile(new URL('../../index.html', import.meta.url), 'utf8');
   const sales = await readFile(new URL('../../sales.html', import.meta.url), 'utf8');
+  const checkout = await readFile(new URL('../../checkout.html', import.meta.url), 'utf8');
   for (const id of ['preface', 'edition']) {
-    const section = home.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))[0];
+    const section = (id === 'edition' ? checkout : home).match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))[0];
     assert.ok(sales.includes(section), `${id} must match the existing homepage`);
   }
   for (const id of ['mode-self','mode-gift','currency-ngn','currency-usd','buy-edition']) assert.ok(sales.includes(`id="${id}"`));
@@ -70,6 +71,6 @@ test('sales checkout is the existing checkout and authentication return is restr
     vm.runInNewContext(source, context); return context.window.OBI_API.checkoutDestination();
   }
   assert.equal(destination('/sales.html'), '/sales.html?checkout=continue#edition');
-  assert.equal(destination('//evil.example'), '/?checkout=continue#edition');
-  assert.equal(destination('/sales.html?redirect=evil'), '/?checkout=continue#edition');
+  assert.equal(destination('//evil.example'), '/checkout.html?checkout=continue#edition');
+  assert.equal(destination('/sales.html?redirect=evil'), '/checkout.html?checkout=continue#edition');
 });

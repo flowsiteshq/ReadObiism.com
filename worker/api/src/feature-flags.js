@@ -5,6 +5,7 @@ export const FEATURE_DEFINITIONS = [
   { key: 'single_purchase', label: 'Single edition purchase', description: 'Allow new single-edition checkout sessions.' },
   { key: 'gift_purchase', label: 'Gift purchases', description: 'Allow buying an edition as a gift.' },
   { key: 'bulk_purchase', label: 'Bulk / group purchase', description: 'Allow new bulk orders and shared-code checkout.' },
+  { key: 'read_along', label: 'Read Along annual membership', description: 'Allow ebook and audio membership purchases.' },
   { key: 'annual_subscription', label: 'Annual subscription', description: 'Allow annual subscription and renewal access for readers.' },
   { key: 'device_transfer', label: 'Transfer edition', description: 'Allow readers to move an edition to a new device.' },
   { key: 'google_signin', label: 'Google sign-in', description: 'Show and accept Google account sign-in.' },

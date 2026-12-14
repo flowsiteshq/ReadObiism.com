@@ -49,6 +49,9 @@ import { ensurePreviewSchema, previewCatalog, createPreview, previewForAccount, 
 // The full edition is compiled into this Worker at deployment time; it is never included in public site files.
 const NAIRA_PRICE = NGN_PRICE_KOBO / 100;
 const EVENT = "checkout.session.completed";
+const READ_ALONG_SKU = "obi_ism_read_along_annual";
+const READ_ALONG_PRICE = 1495;
+const READ_ALONG_AUTO_RENEW = true;
 const NARRATOR_VOICE_ID = "F18yf5BixLZCvKiiW0yJ"; // Steven — West African Narrator
 // Transfers are free for the configured period following purchase.
 
@@ -105,6 +108,7 @@ let limitCallCount = 0;
 const schema = `
 CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, status TEXT NOT NULL, received_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchases (checkout_session_id TEXT PRIMARY KEY, payment_intent_id TEXT, purchaser_email TEXT, reader_name TEXT, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, product_sku TEXT NOT NULL, status TEXT NOT NULL, granted_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS read_along_subscriptions (subscription_id TEXT PRIMARY KEY, checkout_session_id TEXT UNIQUE NOT NULL, customer_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reader_devices (checkout_session_id TEXT PRIMARY KEY, device_hash TEXT NOT NULL, claimed_at TEXT NOT NULL, metadata_json TEXT);
 CREATE TABLE IF NOT EXISTS device_transfer_challenges (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, checkout_session_id TEXT NOT NULL, old_device_hash TEXT NOT NULL, new_device_hash TEXT NOT NULL, code_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, consumed_at TEXT);
 CREATE INDEX IF NOT EXISTS device_transfer_challenges_account_idx ON device_transfer_challenges(account_id, created_at);
@@ -573,7 +577,8 @@ async function ensurePurchaseSchema(env) {
 
 function expected(session) {
   const metadataMinor = Number(session?.metadata?.price_minor);
-  const quoted = Number.isSafeInteger(metadataMinor) && metadataMinor > 0 ? metadataMinor : PRICE;
+  const premium = session?.metadata?.product_sku === READ_ALONG_SKU;
+  const quoted = premium ? READ_ALONG_PRICE : Number.isSafeInteger(metadataMinor) && metadataMinor > 0 ? metadataMinor : PRICE;
   // Stripe's total can include tax. Never accept a discount, shipping charge,
   // different subtotal, or an unexplained increase as the edition payment.
   const details = session?.total_details;
@@ -588,15 +593,46 @@ function expected(session) {
     session.payment_status === "paid" &&
     session.currency?.toLowerCase() === "usd" &&
     amountMatches &&
-    session.metadata?.product_sku === SKU &&
+    (session.metadata?.product_sku === SKU || (premium && metadataMinor === READ_ALONG_PRICE && session.metadata?.gift !== "1" && (session.mode === "payment" || session.mode === "subscription" && /^sub_[a-zA-Z0-9]+$/.test(session.subscription || "")))) &&
     /^[a-f0-9]{64}$/.test(session.metadata?.device_hash || "")
   );
 }
 
+function subscriptionFromInvoice(invoice) {
+  return invoice?.subscription || invoice?.parent?.subscription_details?.subscription || "";
+}
+function paidReadAlongPeriod(invoice, subscription) {
+  if (!invoice || invoice.status !== "paid" || invoice.currency !== "usd" || Number(invoice.amount_paid) < READ_ALONG_PRICE || subscriptionFromInvoice(invoice) !== subscription) return "";
+  const line=(invoice.lines?.data || []).find(item => item.currency === "usd" && Number(item.amount) === READ_ALONG_PRICE && Number(item.quantity || 1) === 1 && Number.isInteger(item.period?.end) && item.period.end > item.period.start && item.period.end-item.period.start>300*86400 && item.period.end-item.period.start<370*86400);
+  return line ? new Date(line.period.end*1000).toISOString() : "";
+}
+async function recordReadAlongInvoice(event, env) {
+  const invoice=event.data?.object, subscription=subscriptionFromInvoice(invoice);
+  if(!/^sub_[A-Za-z0-9]+$/.test(subscription))return {received:true,ignored:true};
+  const end=paidReadAlongPeriod(invoice,subscription);
+  if(!end)return {received:true,ignored:true};
+  await ensure(env);
+  const row=await env.OBI_DB.prepare("SELECT checkout_session_id FROM read_along_subscriptions WHERE subscription_id=?").bind(subscription).first();
+  if(!row)return {received:true,ignored:true};
+  await env.OBI_DB.prepare("UPDATE purchases SET expires_at=? WHERE checkout_session_id=? AND product_sku=? AND status='active' AND expires_at<?").bind(end,row.checkout_session_id,READ_ALONG_SKU,end).run();
+  return {received:true,renewed:true};
+}
+async function refreshReadAlongIfExpired(env,sessionId) {
+  const row=await env.OBI_DB.prepare("SELECT r.subscription_id FROM read_along_subscriptions r JOIN purchases p ON r.checkout_session_id=p.checkout_session_id WHERE r.checkout_session_id=? AND p.status='active' AND p.expires_at<=?").bind(sessionId,new Date().toISOString()).first();
+  if(!row||!env.OBI_STRIPE_SECRET_KEY?.startsWith("sk_"))return;
+  try {
+    const res=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(row.subscription_id)+"?expand[]=latest_invoice",{headers:{authorization:"Bearer "+env.OBI_STRIPE_SECRET_KEY}});
+    const sub=await res.json();
+    if(!res.ok||sub.id!==row.subscription_id||!["active","past_due"].includes(sub.status))return;
+    const end=paidReadAlongPeriod(sub.latest_invoice,row.subscription_id);
+    if(end)await env.OBI_DB.prepare("UPDATE purchases SET expires_at=? WHERE checkout_session_id=? AND product_sku=? AND status='active' AND expires_at<?").bind(end,sessionId,READ_ALONG_SKU,end).run();
+  }catch{}
+}
 async function activePurchase(env, sessionId) {
   await ensure(env);
+  await refreshReadAlongIfExpired(env, sessionId);
   return env.OBI_DB.prepare(
-    "SELECT checkout_session_id,expires_at,edition_no,amount_cents,currency,payment_intent_id,granted_at FROM purchases WHERE checkout_session_id=? AND status='active' AND (expires_at IS NULL OR expires_at > ?)",
+    "SELECT checkout_session_id,expires_at,edition_no,amount_cents,currency,payment_intent_id,granted_at,product_sku FROM purchases WHERE checkout_session_id=? AND status='active' AND (expires_at IS NULL OR expires_at > ?)",
   )
     .bind(sessionId, new Date().toISOString())
     .first();
@@ -675,6 +711,8 @@ function authCookie(token) {
 // Old manual test rows may contain references the reader cannot accept. Do
 // not send users to those rows or let them hide a valid provider reference.
 async function accountPurchase(env, email) {
+  const expired = await env.OBI_DB.prepare("SELECT p.checkout_session_id FROM purchases p JOIN read_along_subscriptions r ON r.checkout_session_id=p.checkout_session_id WHERE lower(p.purchaser_email)=lower(?) AND p.status='active' AND p.expires_at<=? LIMIT 3").bind(email,new Date().toISOString()).all();
+  for (const item of expired.results || []) await refreshReadAlongIfExpired(env,item.checkout_session_id);
   const row = await env.OBI_DB.prepare(
     `SELECT p.checkout_session_id,p.expires_at FROM purchases p
     LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
@@ -682,7 +720,7 @@ async function accountPurchase(env, email) {
       AND (p.checkout_session_id GLOB 'obi_*' OR p.checkout_session_id GLOB 'cs_*')
       AND ((g.checkout_session_id IS NULL AND lower(p.purchaser_email)=lower(?))
         OR (g.status='redeemed' AND lower(g.recipient_email)=lower(?)))
-    ORDER BY p.granted_at DESC LIMIT 1`,
+    ORDER BY (p.product_sku='obi_ism_read_along_annual') DESC,p.granted_at DESC LIMIT 1`,
   )
     .bind(new Date().toISOString(), email, email)
     .first();
@@ -1460,8 +1498,11 @@ async function checkout(request, env) {
             typeof body.gift_message === "string" ? body.gift_message.trim().slice(0, 240) : "",
         }
       : null;
+  const readAlong = body.plan === "read_along";
+  if (readAlong && (String(currency).toUpperCase() !== "USD" || gift)) return reply({error:"Read Along is an individual USD annual plan."},request,{status:400});
   const features = await getFeatureFlags(env);
-  if (!features.single_purchase) {
+  if (readAlong && !features.read_along) return reply({error:"Read Along purchases are temporarily unavailable."},request,{status:503});
+  if (!readAlong && !features.single_purchase) {
     return reply({ error: "Single-edition purchases are temporarily unavailable." }, request, {
       status: 503,
     });
@@ -1481,7 +1522,7 @@ async function checkout(request, env) {
   );
   if (rateLimited) return rateLimited;
   const pricing = applyPromotion(await getPricing(env));
-  const usdMinor = (pricing.sale?.USD || pricing.USD).minor;
+  const usdMinor = readAlong ? READ_ALONG_PRICE : (pricing.sale?.USD || pricing.USD).minor;
 
   if (gift) {
     if (!validGiftCode(gift.code))
@@ -1506,7 +1547,20 @@ async function checkout(request, env) {
   }
 
   const activeEdition = await accountPurchase(env, gift ? gift.recipientEmail : purchaserEmail);
-  if (activeEdition && body.confirm_duplicate !== true) {
+  if (readAlong) {
+    const existingPlan = await env.OBI_DB.prepare("SELECT p.checkout_session_id,p.expires_at,r.subscription_id FROM purchases p LEFT JOIN read_along_subscriptions r ON r.checkout_session_id=p.checkout_session_id WHERE lower(p.purchaser_email)=lower(?) AND p.product_sku=? AND p.status='active' AND (p.expires_at>? OR r.subscription_id IS NOT NULL) ORDER BY p.granted_at DESC LIMIT 1").bind(purchaserEmail, READ_ALONG_SKU, new Date().toISOString()).first();
+    if (existingPlan) {
+      let block = true;
+      if (existingPlan.expires_at && existingPlan.expires_at <= new Date().toISOString() && existingPlan.subscription_id && env.OBI_STRIPE_SECRET_KEY?.startsWith("sk_")) {
+        try{
+          const r=await fetch("https://api.stripe.com/v1/subscriptions/"+encodeURIComponent(existingPlan.subscription_id),{headers:{authorization:"Bearer "+env.OBI_STRIPE_SECRET_KEY}});
+          const sub=await r.json();block=!(r.ok&&sub.id===existingPlan.subscription_id&&["canceled","incomplete_expired"].includes(sub.status));
+        }catch{}
+      }
+      if(block)return reply({error:"A Read Along membership already exists for this account. Open your reader or contact support to manage it."},request,{status:409});
+    }
+  }
+  if (!readAlong && activeEdition && body.confirm_duplicate !== true) {
     const accessDays = await getAccessDays(env).catch(() => 365);
     const warning = gift
       ? `This person already has an active edition. Continuing will charge you again for a separate new edition for them with a fresh ${accessDays}-day term. Their current edition will not be extended or replaced.`
@@ -1526,7 +1580,7 @@ async function checkout(request, env) {
   const privacySignal = request.headers.get('sec-gpc') === '1' || request.headers.get('dnt') === '1';
   const attribution = privacySignal ? null : sanitizeAttribution(body.attribution);
   const adConsent = body.ad_consent === true && request.headers.get('sec-gpc') !== '1' && request.headers.get('dnt') !== '1';
-  const returnPage = body.return_page === "/sales" ? "/sales" : "/";
+  const returnPage = readAlong ? "/checkout.html" : body.return_page === "/sales" ? "/sales" : "/";
   if (String(currency).toUpperCase() === "USD" && body.quoted_unit_minor !== undefined && (!Number.isSafeInteger(body.quoted_unit_minor) || body.quoted_unit_minor !== usdMinor))
     return reply({ error: "The dollar price changed. Review the current price before continuing.", code: "price_changed" }, request, { status: 409 });
 
@@ -1571,6 +1625,17 @@ async function checkout(request, env) {
       "OBI-ISM: Building a Just Society Through Character",
     "line_items[0][price_data][product_data][tax_code]": "txcd_10302000",
   });
+  if (readAlong) {
+    form.set("metadata[product_sku]", READ_ALONG_SKU);
+    form.set("line_items[0][price_data][product_data][name]", "OBI-ISM Read Along — ebook and audio annual membership");
+    form.set("cancel_url", `${origin}/checkout.html?plan=read_along&purchase=cancelled#edition`);
+    if (READ_ALONG_AUTO_RENEW) {
+      form.set("mode","subscription");
+      for (const key of [...form.keys()]) if (key.startsWith("payment_intent_data")) form.delete(key);
+      form.set("line_items[0][price_data][recurring][interval]","year");
+      form.set("subscription_data[metadata][product_sku]", READ_ALONG_SKU);
+    } else form.set("payment_intent_data[metadata][product_sku]", READ_ALONG_SKU);
+  }
   if (attribution) {
     form.set("metadata[landing_page]", attribution.landing_page);
     form.set("metadata[source]", attribution.source);
@@ -1580,7 +1645,7 @@ async function checkout(request, env) {
   if (adConsent) form.set("metadata[ad_consent]", "1");
   if (cleanReaderName) {
     form.set("metadata[reader_name]", cleanReaderName);
-    form.set("payment_intent_data[metadata][reader_name]", cleanReaderName);
+    if (!readAlong || !READ_ALONG_AUTO_RENEW) form.set("payment_intent_data[metadata][reader_name]", cleanReaderName);
   }
   if (gift) {
     form.set("success_url", `${origin}/gift-confirmation?session_id={CHECKOUT_SESSION_ID}`);
@@ -1973,6 +2038,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
 
 async function recordCheckoutCompletion(event, env) {
   const session = event.data?.object;
+  if (event?.type === "invoice.paid") return recordReadAlongInvoice(event,env);
   if (event?.type === EVENT && session?.metadata?.bulk_order === "1") {
     const orderId = session.metadata.bulk_order_id;
     if (!/^bprod_[a-f0-9]{32}$/.test(orderId || "")) return { received: true, ignored: true };
@@ -2003,7 +2069,10 @@ async function recordCheckoutCompletion(event, env) {
   // A gift belongs to the recipient, not the buyer's browser. Leave the
   // device slot unbound until the recipient redeems the code.
   const deviceValue = gift ? "UNBOUND" : deviceHash;
-  const expiresAt = accessExpiry(await getAccessDays(env), new Date(now));
+  const premium = session.metadata.product_sku === READ_ALONG_SKU;
+  const expiryDate = new Date(now);
+  if (premium) expiryDate.setUTCFullYear(expiryDate.getUTCFullYear()+1);
+  const expiresAt = premium ? expiryDate.toISOString() : accessExpiry(await getAccessDays(env), new Date(now));
   const editionNo = (await liveEdition(env))?.edition_no || 1;
   const result = await env.OBI_DB.batch([
     env.OBI_DB.prepare(
@@ -2018,7 +2087,7 @@ async function recordCheckoutCompletion(event, env) {
       readerName,
       amountCents,
       "usd",
-      SKU,
+      premium ? READ_ALONG_SKU : SKU,
       "active",
       now,
       expiresAt,
@@ -2028,6 +2097,7 @@ async function recordCheckoutCompletion(event, env) {
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
     ).bind(session.id, deviceValue, now),
   ]);
+  if (premium && session.mode === "subscription") await env.OBI_DB.prepare("INSERT OR IGNORE INTO read_along_subscriptions (subscription_id,checkout_session_id,customer_id) VALUES (?,?,?)").bind(session.subscription,session.id,typeof session.customer === "string" ? session.customer : "").run();
   await saveOrderAttribution(env, session.id, gift ? "gift" : "self", session.metadata, now);
   if (result[1]?.meta?.changes) await markMarketingLeadPurchased(env, email, { product: SKU, currency: "USD", amount_minor: Number(amountCents), provider: "stripe", granted_at: now, reference: session.id }).catch(() => {});
   if (result[1]?.meta?.changes && String(session.metadata?.ad_consent || "") === "1" && Number(amountCents) > 0) {
@@ -3043,74 +3113,28 @@ async function redeemGift(request, env) {
 }
 
 async function narration(request, env) {
-  if (request.method !== "POST")
-    return json({ error: "Method not allowed" }, { status: 405, headers: { allow: "POST" } });
-  if (!env.ELEVENLABS_API_KEY?.startsWith("sk_"))
-    return reply({ error: "Narration is not configured" }, request, { status: 503 });
   const body = await request.json().catch(() => ({}));
-  const sessionId = body.session_id;
-  const deviceToken = body.device_token;
-  const text = typeof body.text === "string" ? body.text.trim() : "";
-  if (
-    !validSessionId(sessionId) ||
-    !validDeviceToken(deviceToken) ||
-    !text ||
-    text.length > 8000
-  ) {
-    return reply({ error: "Invalid narration request" }, request, { status: 400 });
-  }
-  await ensure(env);
-  const rateLimited = await enforceLimit(
-    request,
-    env,
-    "narration",
-    "narration-device",
-    deviceToken,
-  );
-  if (rateLimited) return rateLimited;
-  if (!(await activePurchase(env, sessionId)))
-    return reply({ error: "Reader access is not active" }, request, { status: 403 });
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const boundDevice = await env.OBI_DB.prepare(
-    "SELECT device_hash FROM reader_devices WHERE checkout_session_id=?",
-  )
-    .bind(sessionId)
-    .first();
-  if (!boundDevice || !same(boundDevice.device_hash, deviceHash))
-    return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
-  const response = await fetch(
-    `https://api.elevenlabs.io/v1/text-to-speech/${NARRATOR_VOICE_ID}`,
-    {
-      method: "POST",
-      headers: {
-        "xi-api-key": env.ELEVENLABS_API_KEY,
-        "content-type": "application/json",
-        accept: "audio/mpeg",
-      },
-      body: JSON.stringify({
-        text,
-        model_id: "eleven_v4",
-        voice_settings: {
-          stability: 0.58,
-          similarity_boost: 0.8,
-          style: 0.2,
-          use_speaker_boost: true,
-        },
-      }),
-    },
-  );
-  if (!response.ok)
-    return reply({ error: "Narration service is temporarily unavailable" }, request, {
-      status: 502,
-    });
-  return new Response(response.body, {
-    status: 200,
-    headers: {
-      ...cors(request),
-      "content-type": "audio/mpeg",
-      "cache-control": "private, no-store",
-    },
-  });
+  const sessionId = body.session_id, deviceToken = body.device_token;
+  const sectionId = typeof body.section_id === "string" ? body.section_id : "";
+  const index = body.paragraph_index;
+  if (!validSessionId(sessionId) || !validDeviceToken(deviceToken) || !sectionId || !Number.isInteger(index) || index < 0)
+    return reply({error:"Invalid narration request"},request,{status:400});
+  const purchase = await activePurchase(env,sessionId);
+  if (purchase?.product_sku !== READ_ALONG_SKU) return reply({error:"Active Read Along membership required"},request,{status:403});
+  const bound = await env.OBI_DB.prepare("SELECT device_hash FROM reader_devices WHERE checkout_session_id=?").bind(sessionId).first();
+  if (!bound || !same(bound.device_hash,await hashDeviceToken(deviceToken))) return reply({error:"Reader is not authorized on this device"},request,{status:403});
+  const section = await env.OBI_DB.prepare("SELECT paragraphs_json FROM book_sections WHERE section_id=?").bind(sectionId).first();
+  const text = section ? JSON.parse(section.paragraphs_json)[index] : "";
+  if (typeof text !== "string" || !text.trim() || text.length > 8000) return reply({error:"Paragraph unavailable"},request,{status:404});
+  const limited=await enforceLimit(request,env,"narration","narration-device",deviceToken);
+  if(limited)return limited;
+  if (!env.ELEVENLABS_API_KEY?.startsWith("sk_")) return reply({error:"Cloud narration unavailable; use device voice."},request,{status:503});
+  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${NARRATOR_VOICE_ID}`,{
+    method:"POST",headers:{"xi-api-key":env.ELEVENLABS_API_KEY,"content-type":"application/json",accept:"audio/mpeg"},
+    body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:.58,similarity_boost:.8,style:.2,use_speaker_boost:true}})
+  }).catch(()=>null);
+  if (!response?.ok) return reply({error:"Cloud narration temporarily unavailable"},request,{status:503});
+  return new Response(response.body,{headers:{...cors(request),"content-type":"audio/mpeg","cache-control":"private, no-store"}});
 }
 
 function sectionMetadata(section) {
@@ -3423,6 +3447,8 @@ async function reader(request, env) {
       authors: "Eze Echesi & Mpamugo",
       ...(purchaseMeta ? { purchase: purchaseMeta } : {}),
       license: {
+        read_along: activeRow.product_sku === READ_ALONG_SKU,
+        read_along_recurring: activeRow.product_sku === READ_ALONG_SKU && Boolean(await env.OBI_DB.prepare("SELECT 1 AS ok FROM read_along_subscriptions WHERE checkout_session_id=?").bind(sessionId).first()),
         email: licenseEmail,
         phone: licensePhone,
         name: licenseName,
@@ -3667,6 +3693,18 @@ async function handleRequest(request, env) {
   if (path === "/api/reader/transfer/payment/complete" && request.method === "POST")
     return completeTransferPayment(request, env);
   if (path === "/api/narration" && request.method === "POST") return narration(request, env);
+  if(path==="/api/read-along/billing" && request.method==="POST"){
+    const body=await request.json().catch(()=>({}));
+    if(!validSessionId(body.session_id)||!validDeviceToken(body.device_token))return reply({error:"Reader access required"},request,{status:403});
+    await ensure(env);
+    const row=await env.OBI_DB.prepare("SELECT r.customer_id,d.device_hash FROM read_along_subscriptions r JOIN reader_devices d ON d.checkout_session_id=r.checkout_session_id WHERE r.checkout_session_id=?").bind(body.session_id).first();
+    if(!row||!same(row.device_hash,await hashDeviceToken(body.device_token))||!/^cus_[A-Za-z0-9]+$/.test(row.customer_id))return reply({error:"Subscription management unavailable; contact support."},request,{status:403});
+    const res=await fetch("https://api.stripe.com/v1/billing_portal/sessions",{method:"POST",headers:{authorization:"Bearer "+env.OBI_STRIPE_SECRET_KEY,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({customer:row.customer_id,return_url:publicOrigin(env)+"/reader"})});
+    const data=await res.json().catch(()=>({}));
+    if(!res.ok||!String(data.url||"").startsWith("https://billing.stripe.com/"))return reply({error:"Billing portal unavailable. Please contact support."},request,{status:503});
+    return reply({url:data.url},request);
+  }
+
   if (path === "/api/reader/state" && (request.method === "GET" || request.method === "POST"))
     return readerState(request, env);
   if (path === "/api/reader/feedback" && (request.method === "GET" || request.method === "POST"))

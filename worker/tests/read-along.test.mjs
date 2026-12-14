@@ -1,0 +1,33 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import worker,{recordCheckoutCompletion,hasExpectedBookPayment} from '../dashboard-worker.js';
+import {hashDeviceToken} from '../api/src/security.js';
+function database(){
+ const raw=new DatabaseSync(':memory:');
+ return {raw,exec:async sql=>raw.exec(sql),prepare(sql){const q={sql,args:[],bind(...a){q.args=a;return q},first:async()=>raw.prepare(sql).get(...q.args)||null,all:async()=>({results:raw.prepare(sql).all(...q.args)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...q.args).changes)}})};return q},batch:async statements=>{raw.exec('BEGIN');try{const result=statements.map(s=>({meta:{changes:Number(raw.prepare(s.sql).run(...s.args).changes)}}));raw.exec('COMMIT');return result}catch(e){raw.exec('ROLLBACK');throw e}}};
+}
+const request=(url,body)=>new Request('https://readobiism.com'+url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+test('Read Along checkout uses the fixed annual Stripe price and recurring interval, grants entitlement only after paid checkout',async()=>{
+ const db=database(),env={OBI_DB:db,OBI_STRIPE_SECRET_KEY:'sk_test_fixture'},token='a'.repeat(48),hash=await hashDeviceToken(token),id='cs_test_'+ 'b'.repeat(24),orig=globalThis.fetch;
+ let form;
+ globalThis.fetch=async(url,opts)=>{assert.match(String(url),/stripe\.com\/v1\/checkout\/sessions/);form=opts.body;return Response.json({id,url:'https://checkout.stripe.com/test'})};
+ try{
+ const bad=await worker.fetch(request('/api/checkout',{plan:'read_along',currency:'NGN',email:'reader@example.test',device_token:token}),env);assert.equal(bad.status,400);
+ const ok=await worker.fetch(request('/api/checkout',{plan:'read_along',currency:'USD',email:'reader@example.test',device_token:token,quoted_unit_minor:1495}),env);assert.equal(ok.status,200,await ok.clone().text());assert.equal(form.get('mode'),'subscription');assert.equal(form.get('line_items[0][price_data][unit_amount]'),'1495');assert.equal(form.get('line_items[0][price_data][recurring][interval]'),'year');assert.equal(form.get('payment_intent_data[metadata][product_sku]'),null);assert.equal(db.raw.prepare('SELECT count(*) n FROM purchases').get().n,0);
+ const session={id,mode:'subscription',subscription:'sub_readalong',customer:'cus_readalong',payment_status:'paid',currency:'usd',amount_total:1495,metadata:{product_sku:'obi_ism_read_along_annual',price_minor:'1495',device_hash:hash,purchaser_email:'reader@example.test'}};
+ assert.equal(hasExpectedBookPayment({...session,amount_total:995}),false);assert.equal(hasExpectedBookPayment({...session,payment_status:'unpaid'}),false);assert.equal(hasExpectedBookPayment(session),true);
+ const result=await recordCheckoutCompletion({type:'checkout.session.completed',id:'evt_readalong',data:{object:session}},env);assert.equal(result.entitlement,'granted');
+ const row=db.raw.prepare('SELECT * FROM purchases').get();assert.equal(row.product_sku,'obi_ism_read_along_annual');assert.equal(row.amount_cents,1495);assert.equal(db.raw.prepare('SELECT subscription_id FROM read_along_subscriptions').get().subscription_id,'sub_readalong');
+ const end=Math.floor(Date.now()/1000)+63072000;
+ const invoice={subscription:'sub_readalong',status:'paid',currency:'usd',amount_paid:1495,lines:{data:[{currency:'usd',amount:1495,quantity:1,period:{start:end-31536000,end}}]}};
+ await recordCheckoutCompletion({type:'invoice.paid',data:{object:{...invoice,status:'open'}}},env);assert.equal(db.raw.prepare('SELECT expires_at FROM purchases').get().expires_at,row.expires_at);
+ await recordCheckoutCompletion({type:'invoice.paid',data:{object:invoice}},env);assert.equal(db.raw.prepare('SELECT expires_at FROM purchases').get().expires_at,new Date(end*1000).toISOString());
+ db.raw.prepare("INSERT INTO book_sections(position,section_id,label,title,kind,paragraphs_json) VALUES(1,'chapter-a','1','First','chapter',?)").run(JSON.stringify(['Licensed paragraph.']));
+ let spoke='';env.ELEVENLABS_API_KEY='sk_test_fixture';globalThis.fetch=async(url,opts)=>{assert.match(String(url),/elevenlabs/);spoke=JSON.parse(opts.body).text;return new Response('audio',{headers:{'content-type':'audio/mpeg'}})};
+ let denied=await worker.fetch(request('/api/narration',{session_id:id,device_token:'x'.repeat(48),section_id:'chapter-a',paragraph_index:0}),env);assert.equal(denied.status,403);
+ let narration=await worker.fetch(request('/api/narration',{session_id:id,device_token:token,section_id:'chapter-a',paragraph_index:0,text:'untrusted client text'}),env);assert.equal(narration.status,200,await narration.clone().text());assert.equal(spoke,'Licensed paragraph.');
+ db.raw.prepare("UPDATE purchases SET product_sku='obi_ism_complete_edition'").run();
+ denied=await worker.fetch(request('/api/narration',{session_id:id,device_token:token,section_id:'chapter-a',paragraph_index:0}),env);assert.equal(denied.status,403);
+ }finally{globalThis.fetch=orig;}
+});
