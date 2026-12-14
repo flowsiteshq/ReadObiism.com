@@ -5,7 +5,7 @@
   }
   const path = location.pathname;
   let page = '';
-  if (path === '/' || path === '/index.html') page = 'landing';
+  if (path === '/' || path === '/index.html' || path === '/checkout.html' || path === '/checkout') page = 'landing';
   else if (/^\/sales(?:\.html)?\/?$/.test(path)) page = 'sales';
   else if (/^\/guide(?:\.html)?\/?$/.test(path)) page = 'guide';
   else if (/^\/blog(?:\.html)?\/?$/.test(path)) page = 'journal';

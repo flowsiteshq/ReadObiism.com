@@ -3,15 +3,16 @@
   if (!container) return;
   async function mount() {
     try {
-      const response = await fetch("/index.html", { credentials: "same-origin" });
-      if (!response.ok) throw new Error("Could not load the edition.");
+      const [response, checkout] = await Promise.all([fetch("/index.html", { credentials: "same-origin" }), fetch("/checkout.html", { credentials: "same-origin" })]);
+      if (!response.ok || !checkout.ok) throw new Error("Could not load the edition.");
       const page = new DOMParser().parseFromString(await response.text(), "text/html");
       const preface = page.getElementById("preface");
-      const edition = page.getElementById("edition");
+      const checkoutPage = new DOMParser().parseFromString(await checkout.text(), "text/html");
+      const edition = checkoutPage.getElementById("edition");
       if (!preface || !edition || !edition.querySelector("#buy-edition")) throw new Error("Could not load the edition.");
       container.replaceChildren(document.importNode(preface, true), document.importNode(edition, true));
       const script = document.createElement("script");
-      script.src = "/assets/js/custom/landing-checkout-funnel-20261206.js?v=20261212";
+      script.src = "/assets/js/custom/landing-checkout-funnel-20261206.js?v=20261214-checkout";
       script.onerror = () => {
         const status = document.getElementById("purchase-status");
         const button = document.getElementById("buy-edition");
