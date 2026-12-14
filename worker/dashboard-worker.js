@@ -27,7 +27,7 @@ import {
   NGN_PRICE_KOBO,
   EDITION_SKU as SKU,
 } from "./api/src/pricing.js";
-import { getPricing, getAccessDays, getTransferFreeDays, accessExpiry } from "./api/src/pricing-store.js";
+import { getPricing, applyPromotion, getAccessDays, getTransferFreeDays, accessExpiry } from "./api/src/pricing-store.js";
 import { ensureEditions, liveEdition, editionByNumber } from "./api/src/edition-store.js";
 import { getFeatureFlags, isFeatureEnabled } from "./api/src/feature-flags.js";
 import {
@@ -1396,8 +1396,8 @@ async function checkout(request, env) {
     clientIp(request),
   );
   if (rateLimited) return rateLimited;
-  const pricing = await getPricing(env);
-  const usdMinor = pricing.USD.minor;
+  const pricing = applyPromotion(await getPricing(env));
+  const usdMinor = (pricing.sale?.USD || pricing.USD).minor;
 
   if (gift) {
     if (!validGiftCode(gift.code))
@@ -1453,7 +1453,7 @@ async function checkout(request, env) {
       receiptEmail,
       deviceToken,
       gift,
-      pricing,
+      applyPromotion(pricing),
       cleanReaderName,
       purchaserEmail,
       body.quoted_total_minor,
@@ -1552,7 +1552,7 @@ async function paystackCheckout(
 ) {
   if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_"))
     return reply({ error: "Naira checkout is not configured" }, request, { status: 503 });
-  const baseMinor = pricing?.NGN?.minor || NAIRA_PRICE * 100;
+  const baseMinor = pricing?.sale?.NGN?.minor || pricing?.NGN?.minor || NAIRA_PRICE * 100;
   const quote = paystackQuote(baseMinor, 1, processingChargeEnabled);
   if (quotedTotal === undefined && quote.fee_minor > 0)
     return reply({ error: "Review the secure payment total before continuing.", code: "price_review_required", requires_confirmation: true, quote }, request, { status: 409 });
@@ -3465,7 +3465,11 @@ async function handleRequest(request, env) {
     const context = { request_id: reference, product: SKU, currency: "NGN", quantity, user: account?.id || "guest", session: account ? "authenticated" : "anonymous", provider: "internal-pricing", timestamp: new Date().toISOString() };
     let amountMinor = null;
     try {
-      const unit = Math.round((await getPricing(env)).NGN.minor * (100 - discount) / 100);
+      const basePricing = await getPricing(env);
+      const editionPricing = query.get('promotion') === 'edition' && quantity === 1
+        ? applyPromotion(basePricing)
+        : { ...basePricing, sale: null };
+      const unit = Math.round((editionPricing.sale?.NGN || editionPricing.NGN).minor * (100 - discount) / 100);
       amountMinor = unit * quantity;
       const quote = paystackQuote(unit, quantity, await isFeatureEnabled(env, "paystack_processing_charge"));
       return reply(quote, request);

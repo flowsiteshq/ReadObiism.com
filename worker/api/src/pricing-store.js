@@ -7,10 +7,15 @@ const NGN_KEY = 'price_ngn_minor';
 const USD_KEY = 'price_usd_minor';
 const ACCESS_KEY = 'access_duration_days';
 const TRANSFER_FREE_KEY = 'transfer_free_days';
+const PROMOTION_NAME_KEY = 'promotion_name';
+const PROMOTION_PERCENT_KEY = 'promotion_percent';
+const PROMOTION_ENDS_AT_KEY = 'promotion_ends_at';
 export const DEFAULT_TRANSFER_FREE_DAYS = 3;
 export const MAX_TRANSFER_FREE_DAYS = 3650;
 export const DEFAULT_ACCESS_DAYS = 365;
 export const MAX_ACCESS_DAYS = 3650;
+export const MAX_PROMOTION_NAME_LENGTH = 80;
+export const MAX_PROMOTION_PERCENT = 99;
 const ensured = new WeakSet();
 
 function formatMoney(minor, currency) {
@@ -31,6 +36,40 @@ function price(currency, minor) {
   };
 }
 
+function promotionFromValues(values) {
+  const name = String(values.get(PROMOTION_NAME_KEY) || '').trim().slice(0, MAX_PROMOTION_NAME_LENGTH);
+  const percent = Number(values.get(PROMOTION_PERCENT_KEY));
+  const endsAt = String(values.get(PROMOTION_ENDS_AT_KEY) || '').trim();
+  const validPercent = Number.isInteger(percent) && percent >= 1 && percent <= MAX_PROMOTION_PERCENT;
+  const validDate = Boolean(endsAt) && Number.isFinite(Date.parse(endsAt));
+  return {
+    name,
+    percent: validPercent ? percent : 0,
+    endsAt: validDate ? new Date(endsAt).toISOString() : '',
+    active: Boolean(name && validPercent && validDate && Date.parse(endsAt) > Date.now()),
+  };
+}
+
+export function discountedMinor(minor, percent) {
+  const value = Number(percent);
+  if (!Number.isSafeInteger(minor) || minor < 1 || !Number.isInteger(value) || value < 0 || value > MAX_PROMOTION_PERCENT) return minor;
+  return Math.max(1, Math.round(minor * (100 - value) / 100));
+}
+
+export function applyPromotion(pricing, now = Date.now()) {
+  const promotion = pricing?.promotion || {};
+  const active = Boolean(promotion.active && promotion.name && Number.isInteger(promotion.percent) && promotion.percent > 0 && Date.parse(promotion.endsAt) > now);
+  if (!active) return { ...pricing, promotion: { ...promotion, active: false }, sale: null };
+  return {
+    ...pricing,
+    promotion: { ...promotion, active: true },
+    sale: {
+      NGN: price('NGN', discountedMinor(pricing.NGN.minor, promotion.percent)),
+      USD: price('USD', discountedMinor(pricing.USD.minor, promotion.percent)),
+    },
+  };
+}
+
 export function defaultPricing() {
   return {
     NGN: price('NGN', NGN_PRICE_KOBO),
@@ -38,6 +77,8 @@ export function defaultPricing() {
     sku: EDITION_SKU,
     accessDays: DEFAULT_ACCESS_DAYS,
     transferFreeDays: DEFAULT_TRANSFER_FREE_DAYS,
+    promotion: { name: '', percent: 0, endsAt: '', active: false },
+    sale: null,
   };
 }
 
@@ -94,17 +135,18 @@ export async function getPricing(env) {
   if (!env?.OBI_DB) return defaultPricing();
   await ensurePricing(env);
   const result = await env.OBI_DB.prepare(
-    'SELECT key,value FROM site_settings WHERE key IN (?,?,?,?)',
-  ).bind(NGN_KEY, USD_KEY, ACCESS_KEY, TRANSFER_FREE_KEY).all();
+    'SELECT key,value FROM site_settings WHERE key IN (?,?,?,?,?,?,?)',
+  ).bind(NGN_KEY, USD_KEY, ACCESS_KEY, TRANSFER_FREE_KEY, PROMOTION_NAME_KEY, PROMOTION_PERCENT_KEY, PROMOTION_ENDS_AT_KEY).all();
   const values = new Map((result.results || []).map((row) => [row.key, row.value]));
   const defaults = defaultPricing();
-  return {
+  return applyPromotion({
     NGN: price('NGN', validMinor(values.get(NGN_KEY), defaults.NGN.minor)),
     USD: price('USD', validMinor(values.get(USD_KEY), defaults.USD.minor)),
     sku: EDITION_SKU,
     accessDays: validAccessDays(values.get(ACCESS_KEY), DEFAULT_ACCESS_DAYS),
     transferFreeDays: validTransferFreeDays(values.get(TRANSFER_FREE_KEY)),
-  };
+    promotion: promotionFromValues(values),
+  });
 }
 
 export function validatePricing(body) {
@@ -125,7 +167,16 @@ export function validatePricing(body) {
   const hasTransferFreeDays = body?.transferFreeDays !== undefined;
   const transferFreeDays = hasTransferFreeDays ? validTransferFreeDays(body.transferFreeDays, null) : DEFAULT_TRANSFER_FREE_DAYS;
   if (transferFreeDays === null) return { ok: false, error: 'Enter a whole free transfer period between 0 and 3650 days.' };
-  return { ok: true, ngnMinor: ngn * 100, usdMinor, accessDays, hasAccessDays, transferFreeDays, hasTransferFreeDays };
+  const promotionName = typeof body?.promotionName === 'string' ? body.promotionName.trim().slice(0, MAX_PROMOTION_NAME_LENGTH) : '';
+  const discountPercent = body?.discountPercent === undefined || body.discountPercent === '' ? 0 : Number(body.discountPercent);
+  const promotionEndsAt = typeof body?.promotionEndsAt === 'string' ? body.promotionEndsAt.trim() : '';
+  const hasPromotion = Boolean(promotionName || discountPercent || promotionEndsAt);
+  if (hasPromotion) {
+    if (!promotionName) return { ok: false, error: 'Enter a name for the promotion.' };
+    if (!Number.isInteger(discountPercent) || discountPercent < 1 || discountPercent > MAX_PROMOTION_PERCENT) return { ok: false, error: `Enter a discount percentage from 1 to ${MAX_PROMOTION_PERCENT}.` };
+    if (!promotionEndsAt || !Number.isFinite(Date.parse(promotionEndsAt))) return { ok: false, error: 'Choose a valid promotion end date and time.' };
+  }
+  return { ok: true, ngnMinor: ngn * 100, usdMinor, accessDays, hasAccessDays, transferFreeDays, hasTransferFreeDays, promotionName, discountPercent: hasPromotion ? discountPercent : 0, promotionEndsAt: hasPromotion ? new Date(promotionEndsAt).toISOString() : '', hasPromotion };
 }
 
 export async function savePricing(env, parsed, updatedBy = '') {
@@ -142,6 +193,11 @@ export async function savePricing(env, parsed, updatedBy = '') {
     );
   }
   if (parsed.hasTransferFreeDays) statements.push(env.OBI_DB.prepare(upsert).bind(TRANSFER_FREE_KEY, String(parsed.transferFreeDays), now, updatedBy));
+  statements.push(
+    env.OBI_DB.prepare(upsert).bind(PROMOTION_NAME_KEY, parsed.hasPromotion ? parsed.promotionName : '', now, updatedBy),
+    env.OBI_DB.prepare(upsert).bind(PROMOTION_PERCENT_KEY, parsed.hasPromotion ? String(parsed.discountPercent) : '0', now, updatedBy),
+    env.OBI_DB.prepare(upsert).bind(PROMOTION_ENDS_AT_KEY, parsed.hasPromotion ? parsed.promotionEndsAt : '', now, updatedBy),
+  );
   await env.OBI_DB.batch(statements);
   return getPricing(env);
 }

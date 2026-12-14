@@ -57,6 +57,25 @@ test('pricing validation rejects fractional naira and sub-cent dollars', () => {
   assert.equal(validatePricing({ ngn: 6995, usd: 9.999 }).ok, false);
 });
 
+test('active named promotions discount public prices and edition Paystack quotes', async () => {
+  const db = database();
+  const env = { OBI_DB: db };
+  const endsAt = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const parsed = validatePricing({ ngn: 6995, usd: 9.95, promotionName: 'Christmas Offer', discountPercent: 20, promotionEndsAt: endsAt });
+  assert.equal(parsed.ok, true);
+  const pricing = await savePricing(env, parsed, 'admin@example.test');
+  assert.equal(pricing.promotion.active, true);
+  assert.equal(pricing.promotion.name, 'Christmas Offer');
+  assert.equal(pricing.promotion.percent, 20);
+  assert.equal(pricing.sale.NGN.amount, 5596);
+  assert.equal(pricing.sale.USD.amount, 7.96);
+
+  const editionQuote = await (await worker.fetch(request('/api/paystack/quote?quantity=1&promotion=edition'), env)).json();
+  assert.equal(editionQuote.unit_minor, 559600);
+  const bulkQuote = await (await worker.fetch(request('/api/paystack/quote?quantity=20'), env)).json();
+  assert.equal(bulkQuote.unit_minor, 699500);
+});
+
 test('saved prices are returned by the public endpoint', async () => {
   const db = database();
   const env = { OBI_DB: db };

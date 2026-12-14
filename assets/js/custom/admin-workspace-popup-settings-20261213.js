@@ -157,6 +157,12 @@
     const usdText = Number.isFinite(usd) && usd > 0 ? formatPricingAmount(usd, 'USD') : '—';
     $('pricing-preview').textContent = `Landing page: ${ngnText} NGN · ${usdText} USD · ${Number.isFinite(days) && days > 0 ? days : 365} days access`;
   };
+  const promotionDateTimeValue = (iso) => {
+    const date = new Date(iso || '');
+    if (!Number.isFinite(date.getTime())) return '';
+    const pad = (value) => String(value).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
   async function loadPricing() {
     $('pricing-message').textContent = 'Loading prices…';
     try {
@@ -167,6 +173,9 @@
       $('price-usd').value = usd.amount ?? '';
       if ($('access-days')) $('access-days').value = pricing.accessDays ?? 365;
       if ($('transfer-free-days')) $('transfer-free-days').value = pricing.transferFreeDays ?? 3;
+      if ($('promotion-name')) $('promotion-name').value = pricing.promotion?.name || '';
+      if ($('promotion-percent')) $('promotion-percent').value = pricing.promotion?.percent || '';
+      if ($('promotion-ends-at')) $('promotion-ends-at').value = promotionDateTimeValue(pricing.promotion?.endsAt);
       updatePricingPreview();
       $('pricing-message').textContent = '';
       return true;
@@ -777,6 +786,8 @@
   });
   $('price-ngn').addEventListener('input', updatePricingPreview);
   $('price-usd').addEventListener('input', updatePricingPreview);
+  $('promotion-name')?.addEventListener('input', updatePricingPreview);
+  $('promotion-percent')?.addEventListener('input', updatePricingPreview);
   $('sales-popup-settings-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     const delay = Number($('sales-popup-delay').value);
@@ -803,15 +814,24 @@
     const usd = Number($('price-usd').value);
     const accessDays = Number($('access-days')?.value || 365);
     const transferFreeDays = Number($('transfer-free-days')?.value ?? 3);
+    const promotionName = $('promotion-name')?.value.trim() || '';
+    const discountRaw = $('promotion-percent')?.value.trim() || '';
+    const discountPercent = discountRaw === '' ? 0 : Number(discountRaw);
+    const promotionEndInput = $('promotion-ends-at')?.value.trim() || '';
+    const promotionEndDate = promotionEndInput ? new Date(promotionEndInput) : null;
+    const promotionEndsAt = promotionEndDate && Number.isFinite(promotionEndDate.getTime()) ? promotionEndDate.toISOString() : '';
     const usdMinor = Math.round(usd * 100);
     if (!Number.isInteger(ngn) || ngn < 1 || ngn > 1000000) { $('pricing-message').textContent = 'Enter a naira amount from 1 to 1,000,000.'; return; }
     if (!Number.isFinite(usd) || usd < 0.01 || usd > 10000 || Math.abs(usd * 100 - usdMinor) > 1e-6) { $('pricing-message').textContent = 'Enter a dollar amount from $0.01 to $10,000.00, using cents only.'; return; }
     if (!Number.isInteger(accessDays) || accessDays < 1 || accessDays > 3650) { $('pricing-message').textContent = 'Enter an access duration from 1 to 3650 days.'; return; }
     if (!Number.isInteger(transferFreeDays) || transferFreeDays < 0 || transferFreeDays > 3650) { $('pricing-message').textContent = 'Enter a free transfer period from 0 to 3650 days.'; return; }
+    if ((promotionName || discountRaw || promotionEndInput) && !promotionName) { $('pricing-message').textContent = 'Enter a name for the promotion.'; return; }
+    if ((promotionName || discountRaw || promotionEndInput) && (!Number.isInteger(discountPercent) || discountPercent < 1 || discountPercent > 99)) { $('pricing-message').textContent = 'Enter a discount percentage from 1 to 99.'; return; }
+    if ((promotionName || discountRaw || promotionEndInput) && (!promotionEndsAt || !Number.isFinite(new Date(promotionEndsAt).getTime()))) { $('pricing-message').textContent = 'Choose a valid promotion end date and time.'; return; }
     $('save-pricing').disabled = true;
     $('pricing-message').textContent = 'Saving…';
     try {
-      const response = await window.OBI_API.fetch('/api/admin/pricing', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ngn, usd, accessDays, transferFreeDays }) });
+      const response = await window.OBI_API.fetch('/api/admin/pricing', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ngn, usd, accessDays, transferFreeDays, promotionName, discountPercent, promotionEndsAt }) });
       if (response.status === 401) { location.replace('./login.html'); return; }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save prices.');
@@ -820,9 +840,12 @@
       $('price-usd').value = pricing.USD?.amount ?? usd;
       if ($('access-days')) $('access-days').value = pricing.accessDays ?? accessDays;
       if ($('transfer-free-days')) $('transfer-free-days').value = pricing.transferFreeDays ?? transferFreeDays;
+      if ($('promotion-name')) $('promotion-name').value = pricing.promotion?.name || '';
+      if ($('promotion-percent')) $('promotion-percent').value = pricing.promotion?.percent || '';
+      if ($('promotion-ends-at')) $('promotion-ends-at').value = promotionDateTimeValue(pricing.promotion?.endsAt);
       updatePricingPreview();
-      $('pricing-message').textContent = 'Saved. The transfer period applies to existing and new purchases.';
-      toast('Edition prices updated.');
+      $('pricing-message').textContent = pricing.promotion?.active ? `Saved. ${pricing.promotion.name} is live at ${pricing.promotion.percent}% off until the configured end time.` : 'Saved. The promotion is currently inactive.';
+      toast('Edition prices and promotion updated.');
       if (typeof loadEditions === 'function') loadEditions();
     } catch (error) {
       $('pricing-message').textContent = error.message || 'Could not save prices.';
