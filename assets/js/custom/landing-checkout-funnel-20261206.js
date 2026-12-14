@@ -262,8 +262,8 @@
         if (code === 'USD') usdPriceConfirmed = true;
       }
     }
-    document.getElementById("currency-ngn").textContent = `${pricing.NGN.label} NGN · Paystack`;
-    document.getElementById("currency-usd").textContent = `${pricing.USD.label} USD · Stripe`;
+    document.getElementById("currency-ngn").textContent = `${pricing.NGN.label} NGN`;
+    document.getElementById("currency-usd").textContent = `${pricing.USD.label} USD`;
     document.getElementById("edition-ngn-price").textContent = `${pricing.NGN.label} NGN`;
     document.getElementById("edition-usd-price").textContent = `${pricing.USD.label} USD`;
     const purchaseOriginal = document.getElementById('purchase-original-price');
@@ -539,12 +539,12 @@
     try { window.OBI_ANALYTICS?.track("checkout_details_completed", { currency, mode: purchaseMode }); } catch {}
     if (currency === "NGN" && paystackQuote?.fee_minor > 0 && reviewedTotal !== paystackQuote.total_minor) {
       try { window.OBI_ANALYTICS?.track("checkout_review", { currency, mode: purchaseMode }); } catch {}
-      const summary = paystackQuote.fee_minor > 0 ? `Edition ${money(paystackQuote.subtotal_minor)} + Paystack charge ${money(paystackQuote.fee_minor)} = total ${money(paystackQuote.total_minor)} NGN.` : `Total: ${money(paystackQuote.total_minor)} NGN.`;
+      const summary = paystackQuote.fee_minor > 0 ? `Edition ${money(paystackQuote.subtotal_minor)} + payment charge ${money(paystackQuote.fee_minor)} = total ${money(paystackQuote.total_minor)} NGN.` : `Total: ${money(paystackQuote.total_minor)} NGN.`;
       pendingCheckout = { kind: "review", confirmedDuplicate: confirmDuplicate, total: paystackQuote.total_minor };
       if (warning && warningText && warningConfirm) {
         if (warningTitle) warningTitle.textContent = "Review payment";
         warningText.textContent = summary;
-        warningConfirm.textContent = "CONTINUE TO PAYSTACK";
+        warningConfirm.textContent = "CONTINUE TO PAYMENT";
         warningConfirm.disabled = false;
         if (warningCancel) warningCancel.disabled = false;
         warning.hidden = false;
@@ -577,7 +577,7 @@
         if (warning && warningText && warningConfirm) {
           if (warningTitle) warningTitle.textContent = "Review payment";
           warningText.textContent = summary;
-          warningConfirm.textContent = "CONTINUE TO PAYSTACK";
+          warningConfirm.textContent = "CONTINUE TO PAYMENT";
           warningConfirm.disabled = false;
           if (warningCancel) warningCancel.disabled = false;
           warning.hidden = false;
@@ -598,7 +598,7 @@
           usdPriceConfirmed = false;
           try { await refreshPricing(); } catch {}
           updateStatus(usdPriceConfirmed ? "The dollar price changed. Review it before continuing." : "We could not confirm the current dollar price. Please try again.");
-        } else { await refreshPaystackQuote(); updateStatus("The Paystack total changed. Review it before continuing."); }
+        } else { await refreshPaystackQuote(); updateStatus("The payment total changed. Review it before continuing."); }
         return;
       }
       if (response.status === 409 && body.requires_confirmation) {
