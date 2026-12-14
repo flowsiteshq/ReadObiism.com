@@ -127,3 +127,14 @@ body.blog-page{--ink:#14271c;--gold:#d8b875;--paper:#f4efe5;--muted:#465447;back
  .cinematic-home .hero{background:linear-gradient(180deg,#0b100ef5,#0b100ed9 65%,#0b100e9c),url('/readobiism-meta.jpeg') center bottom/auto 60% no-repeat,#0b100e}
 }
 @media(prefers-reduced-motion:reduce){.cinematic-home .story-in-view{animation:none}}
+/* Keep the opening screen focused on one purchase action. */
+.cinematic-home .actions{gap:22px}
+.cinematic-home .actions .button.primary{min-width:185px}
+.cinematic-home .hero-preview-link{display:inline-flex;align-items:center;gap:8px;min-height:44px;color:#e1c487;font-size:13px;font-weight:500;text-decoration:underline;text-decoration-color:#d8b87575;text-underline-offset:5px}
+.cinematic-home .hero-preview-link:hover{color:#f4ddb1;text-decoration-color:currentColor}
+.cinematic-home .hero-preview-link span{font-size:14px}
+@media(max-width:720px){
+ .cinematic-home .actions{gap:5px}
+ .cinematic-home .hero-preview-link{justify-content:center}
+ .cinematic-home .top-nav .nav-preface{display:none}
+}
