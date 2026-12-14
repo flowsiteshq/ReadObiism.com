@@ -4,7 +4,7 @@ import { newsletterUnsubscribe, processNewsletterQueue, newsletterPreferences } 
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
 import { requestGuide, unsubscribeGuide, processGuideQueue } from './api/src/guide-leads.js';
-import { markMarketingLeadPurchased, facebookLeadWebhook, marketingLeadStatus } from './api/src/marketing-leads.js';
+import { captureMarketingLead, markMarketingLeadPurchased, facebookLeadWebhook, marketingLeadStatus } from './api/src/marketing-leads.js';
 import { sanitizeAttribution, purchaseEventId, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext, cleanupMetaContext } from './api/src/meta-capi.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
 import { hashDeviceToken, same } from "./api/src/security.js";
@@ -43,6 +43,7 @@ import { encodeWatermark } from "./api/src/watermark.js";
 import { ensureReaderStateSchema } from "./api/src/reader-state-schema.js";
 import { ensurePasswordResetSchema, sendPasswordReset } from "./api/src/password-reset.js";
 import { bytesToBase64, passwordDigest, passwordSalt } from "./api/src/passwords.js";
+import { ensurePreviewSchema, previewCatalog, createPreview, previewForAccount, previewExcerpt } from "./api/src/preview-access.js";
 
 // OBI-ISM production payment and entitlement worker.
 // The full edition is compiled into this Worker at deployment time; it is never included in public site files.
@@ -1326,6 +1327,89 @@ async function accountAccess(request, env) {
       sessionId: latest?.checkout_session_id || null,
       expiresAt: latest?.expires_at || null,
       expired,
+    },
+    request,
+  );
+}
+
+async function previewStart(request, env) {
+  if (
+    !transferOriginAllowed(request) ||
+    !(request.headers.get("content-type") || "").toLowerCase().startsWith("application/json")
+  )
+    return reply({ error: "Request origin is not allowed." }, request, { status: 403 });
+  const account = await accountFromRequest(request, env);
+  if (!account) return reply({ error: "Create or sign in to your reader account first." }, request, { status: 401 });
+  const body = await request.json().catch(() => ({}));
+  const sectionId = typeof body.section_id === "string" ? body.section_id.trim().slice(0, 80) : "";
+  const readerName = typeof body.reader_name === "string"
+    ? body.reader_name.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 80)
+    : "";
+  if (!sectionId) return reply({ error: "Choose a chapter to preview." }, request, { status: 400 });
+
+  await ensure(env);
+  const existingPurchase = await accountPurchase(env, account.email);
+  if (existingPurchase)
+    return reply({ ok: true, purchased: true, sessionId: existingPurchase.checkout_session_id }, request);
+
+  try {
+    await captureMarketingLead(env, {
+      email: account.email,
+      name: readerName,
+      source: "preview",
+      lead_magnet: "chapter_preview",
+      marketing: body.marketing === true,
+      consent_source: body.marketing === true ? "chapter_preview" : "",
+      privacy_policy_version: body.privacy_policy_version || "privacy-current",
+      visitor_key: body.visitor_key || "",
+      attribution: body.attribution || null,
+    });
+    const preview = await createPreview(env.OBI_DB, {
+      email: account.email,
+      sectionId,
+      readerName,
+    });
+    if (!preview.ok) return reply({ error: preview.error }, request, { status: 400 });
+    return reply({ ok: true, previewId: preview.id, sectionId: preview.sectionId, existing: preview.existing === true }, request);
+  } catch (error) {
+    console.error("Could not start chapter preview", error);
+    return reply({ error: "The free preview could not be started. Please try again." }, request, { status: 503 });
+  }
+}
+
+async function previewRead(request, env) {
+  const account = await accountFromRequest(request, env);
+  if (!account) return reply({ error: "Sign in to your reader account first." }, request, { status: 401 });
+  const previewId = new URL(request.url).searchParams.get("preview_id") || "";
+  if (!/^prv_[a-f0-9]{48}$/.test(previewId))
+    return reply({ error: "A valid preview is required." }, request, { status: 400 });
+  await ensure(env);
+  const preview = await previewForAccount(env.OBI_DB, previewId, account.email);
+  if (!preview) return reply({ error: "Preview not found." }, request, { status: 404 });
+  const selected = await previewExcerpt(env.OBI_DB, preview.section_id);
+  if (!selected) return reply({ error: "That preview chapter is not available." }, request, { status: 404 });
+  const chapters = await previewCatalog(env.OBI_DB);
+  return reply(
+    {
+      access: "preview",
+      prefaceUrl: "/sales#preface",
+      preview: {
+        id: preview.id,
+        sectionId: preview.section_id,
+        createdAt: preview.created_at,
+        status: preview.status,
+      },
+      chapters: chapters.map((chapter) => ({
+        ...chapter,
+        selected: chapter.id === preview.section_id,
+        locked: chapter.id !== preview.section_id,
+      })),
+      selected,
+      paywall: {
+        title: "Continue with the complete edition",
+        message: "You have reached the end of the free preview. Unlock every chapter and continue reading OBI-ISM.",
+        checkoutUrl: "/#edition",
+      },
     },
     request,
   );
@@ -3450,6 +3534,12 @@ async function handleRequest(request, env) {
     return reply({ features: await getFeatureFlags(env) }, request);
   if (path === "/api/ad-config" && request.method === "GET") return reply(await adConfig(env), request);
   if (path === "/api/testimonials" && request.method === "GET") return publicTestimonials(env);
+  if (path === "/api/preview/catalog" && request.method === "GET") {
+    await ensure(env);
+    return reply({ chapters: await previewCatalog(env.OBI_DB) }, request);
+  }
+  if (path === "/api/preview/start" && request.method === "POST") return previewStart(request, env);
+  if (path === "/api/preview" && request.method === "GET") return previewRead(request, env);
   if (path === "/api/pricing" && request.method === "GET")
     return reply(await getPricing(env), request);
   if (path === "/api/sales-settings" && request.method === "GET")

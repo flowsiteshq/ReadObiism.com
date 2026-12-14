@@ -1,5 +1,5 @@
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
-const SOURCE_SET = new Set(['website_popup', 'facebook_lead_ad', 'free_guide', 'preface', 'meta', 'google', 'youtube', 'tiktok', 'whatsapp', 'email', 'organic', 'direct', 'other']);
+const SOURCE_SET = new Set(['website_popup', 'facebook_lead_ad', 'free_guide', 'preview', 'preface', 'meta', 'google', 'youtube', 'tiktok', 'whatsapp', 'email', 'organic', 'direct', 'other']);
 const EVENT_LABELS = Object.freeze({ page_view: 'Visited sales page', scroll_50: 'Reached 50% scroll', preface_view: 'Read the Free Preface', lead_popup_shown: 'Lead popup displayed', lead_popup_dismissed: 'Dismissed the lead popup', lead_popup_cta: 'Submitted lead form', guide_signup: 'Requested the Free Guide', lead_captured: 'Lead captured', guide_delivered: 'Free Guide email delivered', checkout_attempt: 'Started checkout', payment_handoff: 'Sent to secure payment', payment_success: 'Payment success signal · not verified', purchase_recorded: 'Purchase signal · not verified', confirmed_purchase: 'Confirmed purchase', edition_unlocked: 'Reader access signal', reader_opened: 'Opened the reader', checkout_cancelled: 'Payment not completed', payment_verification_failed: 'Payment confirmation pending' });
 const EVENT_SCORE = Object.freeze({ preface_view: 2, guide_signup: 2, checkout_attempt: 5 });
 const allowedEvent = new Set(Object.keys(EVENT_LABELS));
@@ -186,7 +186,7 @@ export async function marketingLeadStatus(request, env) {
 }
 
 function labelSource(source) {
-  return ({ website_popup: 'Website Popup', facebook_lead_ad: 'Facebook Lead Ad', free_guide: 'Free Guide', preface: 'Preface', meta: 'Meta', google: 'Google', youtube: 'YouTube', tiktok: 'TikTok', whatsapp: 'WhatsApp', email: 'Email', organic: 'Organic', direct: 'Direct', other: 'Other' })[source] || 'Other';
+  return ({ website_popup: 'Website Popup', facebook_lead_ad: 'Facebook Lead Ad', free_guide: 'Free Guide', preview: 'Chapter Preview', preface: 'Preface', meta: 'Meta', google: 'Google', youtube: 'YouTube', tiktok: 'TikTok', whatsapp: 'WhatsApp', email: 'Email', organic: 'Organic', direct: 'Direct', other: 'Other' })[source] || 'Other';
 }
 const csvCell = value => `"${String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`;
 
