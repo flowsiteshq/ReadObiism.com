@@ -9,10 +9,10 @@ test('sign-in checkout return accepts only article paths',async()=>{
  const source=await read('assets/js/custom/obi-api-checkout-20261119.js'),sessionStorage=storage(),localStorage=storage();
  const context={window:{},location:{protocol:'https:',hostname:'readobiism.com',port:''},sessionStorage,localStorage,fetch(){}};
  vm.runInNewContext(source,context);
- assert.equal(context.window.OBI_API.checkoutDestination(),'/?checkout=continue#edition');
+ assert.equal(context.window.OBI_API.checkoutDestination(),'/checkout.html?checkout=continue#edition');
  sessionStorage.setItem('obi-ism.checkout-return','/api/blog/post/example-story');
  assert.equal(context.window.OBI_API.checkoutDestination(),'/api/blog/post/example-story?checkout=continue#edition');
- for(const bad of ['//evil.test','/api/blog/post/../admin','/api/blog/post/example?next=https://evil.test']){sessionStorage.setItem('obi-ism.checkout-return',bad);assert.equal(context.window.OBI_API.checkoutDestination(),'/?checkout=continue#edition')}
+ for(const bad of ['//evil.test','/api/blog/post/../admin','/api/blog/post/example?next=https://evil.test']){sessionStorage.setItem('obi-ism.checkout-return',bad);assert.equal(context.window.OBI_API.checkoutDestination(),'/checkout.html?checkout=continue#edition')}
 });
 test('article checkout starts without hero controls and returns to article after sign-in',async()=>{
  const source=await read('assets/js/custom/landing-analytics-20261123.js'),sessionStorage=storage(),localStorage=storage(),elements=new Map();

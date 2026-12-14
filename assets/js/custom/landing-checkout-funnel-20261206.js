@@ -33,6 +33,26 @@
 
   const apiFetch = window.OBI_API.fetch;
   const button = document.getElementById("buy-edition");
+  if (!button) {
+    apiFetch("/api/account/access", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => {
+      if (!data?.authenticated) return;
+      const account = document.getElementById("account-link");
+      const edition = document.getElementById("edition-link");
+      if (account) { account.textContent = data.access ? "MY BOOK" : "MY ACCOUNT"; account.href = data.access ? "/reader" : "/security"; }
+      if (edition && data.access) { edition.innerHTML = "BACK TO BOOK " + ARROW; edition.href = "/reader"; }
+    }).catch(() => {});
+    apiFetch("/api/pricing", {cache:"no-store"}).then(r => r.ok ? r.json() : null).then(data => {
+      const p = data?.promotion;
+      const foot = document.querySelector(".hero-foot");
+      if (!foot || !p?.active || !(new Date(p.endsAt).getTime() > Date.now())) return;
+      const tag = document.createElement("p");
+      tag.className = "promotion-banner";
+      tag.textContent = p.name + " · " + p.percent + "% off";
+      foot.prepend(tag);
+    }).catch(() => {});
+    return;
+  }
+
   const email = document.getElementById("purchase-email");
   const readerName = document.getElementById("reader-name");
   const emailLabel = document.getElementById("purchase-email-label");
@@ -53,7 +73,9 @@
   const warningConfirm = document.getElementById("purchase-warning-confirm");
   const warningCancel = document.getElementById("purchase-warning-cancel");
   const params = new URLSearchParams(location.search);
-  let currency = "NGN";
+  const dedicatedCheckout = /^\/checkout(?:\.html)?\/?$/.test(location.pathname);
+  let currency = dedicatedCheckout ? "USD" : "NGN";
+  let currencyChosen = false;
   let featureFlags = null;
   let purchaseMode = params.get("gift") === "1" ? "gift" : "self";
   let pendingCheckout = null;
@@ -319,8 +341,8 @@
       }
     }
   };
-  document.getElementById("currency-ngn").addEventListener("click", () => setCurrency("NGN"));
-  document.getElementById("currency-usd").addEventListener("click", () => setCurrency("USD"));
+  document.getElementById("currency-ngn").addEventListener("click", () => { currencyChosen = true; setCurrency("NGN"); });
+  document.getElementById("currency-usd").addEventListener("click", () => { currencyChosen = true; setCurrency("USD"); });
   modeSelf.addEventListener("click", () => setMode("self"));
   modeGift.addEventListener("click", () => setMode("gift"));
   [email, readerName, giftName, giftEmail, giftMessage].forEach((input) => {
@@ -352,12 +374,14 @@
   };
   let resumeCheckout = false;
   setMode(purchaseMode);
+  if (dedicatedCheckout) setCurrency(currency);
   if (params.get("checkout") === "continue") {
     try {
       const saved = JSON.parse(sessionStorage.getItem("obi-ism.checkout-draft") || "null");
       sessionStorage.removeItem("obi-ism.checkout-draft");
       sessionStorage.removeItem("obi-ism.checkout-return");
       if (saved) {
+        currencyChosen = true;
         setMode(saved.mode === "gift" ? "gift" : "self");
         setCurrency(saved.currency === "USD" ? "USD" : "NGN");
         if (email) email.value = saved.email || "";
@@ -376,6 +400,7 @@
       const saved = JSON.parse(sessionStorage.getItem("obi-ism.payment-draft") || "null");
       sessionStorage.removeItem("obi-ism.payment-draft");
       if (saved && Number.isFinite(saved.savedAt) && Date.now() - saved.savedAt < 24 * 60 * 60 * 1000) {
+        currencyChosen = true;
         setMode(saved.mode === "gift" ? "gift" : "self");
         setCurrency(saved.currency === "USD" ? "USD" : "NGN");
         if (email) email.value = saved.email || "";
@@ -386,6 +411,35 @@
         if (giftMessage?.value && giftNoteField?.hidden) giftNoteToggle.click();
       }
     } catch { /* A cancelled payment can still be restarted by entering the email again. */ }
+  }
+  // Use only approximate country from the site's own Cloudflare edge. Never
+  // request precise location, store raw IP, or override a visitor's choice.
+  if (dedicatedCheckout && !currencyChosen) {
+    const hint = document.createElement("p");
+    hint.id = "currency-suggestion"; hint.className = "currency-suggestion"; hint.setAttribute("aria-live","polite");
+    document.querySelector(".currency-switch")?.before(hint);
+    const suggest = async () => {
+      let country = "";
+      try {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 1800);
+        try {
+          const response = await fetch("/cdn-cgi/trace", {cache:"no-store", credentials:"omit", signal:controller.signal});
+          if (response.ok) country = (await response.text()).match(/^loc=([A-Z]{2})$/m)?.[1] || "";
+        } finally { clearTimeout(timeout); }
+      } catch {}
+      if (currencyChosen || submitting || resumeCheckout) return;
+      if (country === "XX" || country === "T1") country = "";
+      let lagos = false;
+      try { lagos = Intl.DateTimeFormat().resolvedOptions().timeZone === "Africa/Lagos"; } catch {}
+      const next = country === "NG" || (!country && lagos) ? "NGN" : "USD";
+      setCurrency(next);
+      if (hint) hint.textContent = country === "NG" ? "Naira suggested for Nigeria. You can change currency below."
+        : country === "US" ? "USD suggested for the United States. You can change currency below."
+        : country && country !== "XX" && country !== "T1" ? "International USD suggested. You can change currency below."
+        : "Choose your preferred currency below.";
+    };
+    void suggest();
   }
   const money = (minor) => {
     const whole = Number.isSafeInteger(minor) && minor % 100 === 0;
@@ -608,6 +662,7 @@
   }
   button.addEventListener("click", () => {
     try { window.OBI_ANALYTICS?.track("checkout_attempt", { currency, mode: purchaseMode }); } catch {}
+    currencyChosen = true;
     startCheckout(false);
   });
   if (warningConfirm) {

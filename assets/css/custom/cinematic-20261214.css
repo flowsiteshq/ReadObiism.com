@@ -188,3 +188,18 @@ body.blog-page{--ink:#14271c;--gold:#d8b875;--paper:#f4efe5;--muted:#465447;back
 .cinematic-home #book .publication-copy .section-label{grid-column:1/-1}
 .cinematic-home #book .publication-copy .intro{margin:0}
 @media(max-width:720px){.cinematic-home #book .publication-copy{display:block}.cinematic-home #book .publication-copy .intro{margin-top:18px}}
+/* A focused standalone checkout. No purchase form on the editorial homepage. */
+.checkout-page .checkout-header{border-bottom:1px solid #a5895055;background:#0b100e}
+.checkout-page .checkout-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:20px;padding-block:26px}
+.checkout-page .checkout-nav .brand{font-size:39px;text-decoration:none;color:#f4efe5}
+.checkout-page .checkout-back{font-size:13px;color:#e3c589;text-decoration:none;min-height:44px;display:flex;align-items:center;justify-content:center}
+.checkout-page .edition{border:0;min-height:72vh;padding-block:clamp(45px,6vw,85px)}
+.checkout-page .edition .edition-grid{max-width:1180px;align-items:start;gap:clamp(35px,6vw,80px)}
+.checkout-page .edition-grid>div:first-child{padding-top:65px}
+.checkout-page .edition h2{font-size:clamp(39px,4.6vw,65px)}
+.checkout-page .checkout-footer{padding:24px 0;border-top:1px solid #a5895055}
+.checkout-page .checkout-footer .wrap{display:flex;gap:22px;flex-wrap:wrap}
+.checkout-page .checkout-footer a{font-size:12px;color:#cfcfc0;text-decoration:none}
+.checkout-page .currency-suggestion{font-size:12px;color:#4f5d4c;margin:0 0 8px}
+@media(max-width:970px){.checkout-page .edition-grid>div:first-child{padding-top:0}.checkout-page .edition .edition-grid{max-width:720px}}
+@media(max-width:600px){.checkout-page .checkout-nav{grid-template-columns:1fr auto;gap:8px;padding-block:18px}.checkout-page .checkout-nav .brand{font-size:34px}.checkout-page .checkout-back{grid-row:2;grid-column:1/-1;justify-content:flex-start;min-height:32px}.checkout-page .account-nav{grid-column:2;grid-row:1}.checkout-page .edition{padding-block:33px 50px}.checkout-page .edition .edition-grid{gap:22px}}

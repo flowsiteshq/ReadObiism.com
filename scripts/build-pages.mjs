@@ -25,7 +25,8 @@ if (existsSync(salesFile)) {
   const home = readFileSync(join(root, 'index.html'), 'utf8');
   const sales = readFileSync(salesFile, 'utf8');
   for (const id of ['preface', 'edition']) {
-    const section = home.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0];
+    const source = id === 'edition' ? readFileSync(join(root, 'checkout.html'), 'utf8') : home;
+    const section = source.match(new RegExp(`<section id="${id}"[\\s\\S]*?</section>`))?.[0];
     if (!section || !sales.includes(section)) throw new Error(`Sales page ${id} is out of sync. Run node scripts/sync-sales-sections.mjs before building.`);
   }
 }

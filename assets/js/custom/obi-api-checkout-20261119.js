@@ -19,7 +19,7 @@
       if (/^\/api\/blog\/post\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)) return path + "?checkout=continue#edition";
       if (/^\/sales(?:\.html)?\/?$/.test(path)) return path + "?checkout=continue#edition";
     } catch { /* Continue at the landing page if session storage is unavailable. */ }
-    return "/?checkout=continue#edition";
+    return "/checkout.html?checkout=continue#edition";
   };
   window.OBI_API = Object.freeze({ fetch: apiFetch, checkoutDestination });
 })();
