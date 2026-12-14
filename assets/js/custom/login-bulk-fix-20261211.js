@@ -150,5 +150,5 @@
       if (draft && Date.now() - Number(draft.startedAt) < 15 * 60 * 1000 && /^\S+@\S+\.\S+$/.test(draft.email || "")) identifier.value = draft.email;
     } catch { /* The reader can enter their details normally. */ }
   }
-  setMode(params.get("next") === "checkout" ? "register" : "login");
+  setMode(params.get("next") === "checkout" || params.get("mode") === "register" ? "register" : "login");
 })();
