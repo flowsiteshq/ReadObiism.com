@@ -138,3 +138,53 @@ body.blog-page{--ink:#14271c;--gold:#d8b875;--paper:#f4efe5;--muted:#465447;back
  .cinematic-home .hero-preview-link{justify-content:center}
  .cinematic-home .top-nav .nav-preface{display:none}
 }
+/* One book, one primary marketing CTA, and a quiet editorial reading path. */
+.cinematic-home .hero{background:radial-gradient(ellipse at 76% 48%,#243d2c 0%,#151d17 34%,#0b100e 70%)}
+.cinematic-home .top{display:grid;grid-template-columns:auto 1fr auto;gap:clamp(20px,3vw,48px)}
+.cinematic-home .top-nav{justify-content:center;gap:clamp(14px,2vw,30px)}
+.cinematic-home .account-nav{display:flex;align-items:center;gap:16px;justify-content:flex-end;white-space:nowrap}
+.cinematic-home .account-nav a{font-size:13px;font-weight:600;text-decoration:none;color:#e8e3d5;letter-spacing:0;min-height:44px;display:inline-flex;align-items:center;padding:0}
+.cinematic-home .account-nav a:hover{color:#e9c988}
+.cinematic-home .account-nav .signup-link{color:#e3c589;border-left:1px solid #d8b87555;padding-left:16px}
+.cinematic-home .hero-foot{justify-content:flex-end}
+.cinematic-home .hero-foot p:last-child{margin:0}
+.cinematic-home #book .publication-grid{display:block;max-width:940px}
+.cinematic-home .publication-copy h2{font-size:clamp(34px,4vw,57px)}
+.cinematic-home #book{padding:clamp(48px,6vw,80px) 0}
+.cinematic-home .publication-copy .intro{margin:18px 0 0;max-width:760px}
+.cinematic-home .preface-section{border-top:1px solid #d7cdbb;padding:clamp(46px,6vw,82px) 0}
+.cinematic-home .preface-intro h2{font-size:clamp(35px,4vw,57px)}
+.cinematic-home .preface-intro .preface-cta,.cinematic-home .preface-preview .preface-link{display:none!important}
+.cinematic-home .edition .edition-grid>div:first-child:after{display:none}
+.cinematic-home #ideas .principles{gap:0;border-top:1px solid #d8b87545;border-bottom:1px solid #d8b87545}
+.cinematic-home #ideas .principle{padding:25px 25px 25px 0;background:transparent;border:0;min-height:0}
+.cinematic-home #ideas .principle+.principle{border-left:1px solid #d8b87545;padding-left:25px}
+.cinematic-home #landing-blog .blog-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid #cec4b2;padding:0}
+.cinematic-home #landing-blog .blog-card{background:transparent;border:0;border-bottom:1px solid #cec4b2;box-shadow:none;transform:none}
+.cinematic-home #landing-blog .blog-card>a[aria-hidden=true],.cinematic-home #landing-blog .blog-card .blog-read{display:none}
+.cinematic-home #landing-blog .blog-card-content{padding:23px 22px 23px 0}
+.cinematic-home #landing-blog .blog-card+.blog-card .blog-card-content{border-left:1px solid #cec4b2;padding-left:22px}
+.cinematic-home #landing-blog .blog-card h3 a:hover{text-decoration:underline;text-underline-offset:4px}
+.cinematic-home #landing-blog .blog-card h3{font-size:clamp(23px,2.3vw,32px)}
+.cinematic-home .footer .store-soon{display:none}
+.cinematic-home .footer{padding:40px 0}
+@media(max-width:970px){.cinematic-home .top{grid-template-columns:1fr auto;gap:14px}.cinematic-home .top-nav{grid-column:1/-1;grid-row:2;justify-content:flex-start;flex-wrap:wrap;gap:20px}.cinematic-home .top-nav .nav-editorial{display:inline-flex}.cinematic-home .account-nav{grid-row:1;grid-column:2}}
+@media(max-width:720px){
+ .cinematic-home .top{gap:6px;padding:22px 0 12px}
+ .cinematic-home .top-nav{justify-content:space-between;gap:6px}
+ .cinematic-home .top-nav .nav-editorial{font-size:11px}
+ .cinematic-home .account-nav{gap:10px}
+ .cinematic-home .account-nav a{font-size:12px}
+ .cinematic-home .account-nav .signup-link{padding-left:10px}
+ .cinematic-home .hero-foot{justify-content:flex-start}
+ .cinematic-home #ideas .principle{padding:20px 0}
+ .cinematic-home #ideas .principle+.principle{padding-left:0;border-left:0;border-top:1px solid #d8b87545}
+ .cinematic-home #landing-blog .blog-grid{grid-template-columns:1fr}
+ .cinematic-home #landing-blog .blog-card-content,.cinematic-home #landing-blog .blog-card+.blog-card .blog-card-content{padding:18px 0;border-left:0}
+}
+.cinematic-home #landing-blog .blog-card p:not(.blog-meta){color:#495547}
+.cinematic-home #book .publication-grid{max-width:none}
+.cinematic-home #book .publication-copy{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,.8fr);column-gap:clamp(30px,5vw,80px);align-items:center}
+.cinematic-home #book .publication-copy .section-label{grid-column:1/-1}
+.cinematic-home #book .publication-copy .intro{margin:0}
+@media(max-width:720px){.cinematic-home #book .publication-copy{display:block}.cinematic-home #book .publication-copy .intro{margin-top:18px}}

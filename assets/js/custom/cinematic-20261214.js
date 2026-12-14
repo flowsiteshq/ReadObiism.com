@@ -1,20 +1,5 @@
-// Explicit cover controls keep the book inspectable, keyboard-friendly and still.
+// Public homepage motion controls and optional editorial entrance transitions.
 (() => {
-  const stage = document.getElementById('book-stage');
-  const spin = stage?.querySelector('.cover-spin');
-  const front = document.getElementById('book-front');
-  const back = document.getElementById('book-back');
-  if (spin && front && back) {
-    const show = (reverse) => {
-      spin.classList.toggle('is-back', reverse);
-      front.setAttribute('aria-pressed', String(!reverse));
-      back.setAttribute('aria-pressed', String(reverse));
-      spin.querySelector('.cover-front')?.setAttribute('aria-hidden', String(reverse));
-      spin.querySelector('.cover-back')?.setAttribute('aria-hidden', String(!reverse));
-    };
-    front.addEventListener('click', () => show(false));
-    back.addEventListener('click', () => show(true));
-  }
   const portrait = document.querySelector('.hero .portrait');
   const video = document.getElementById('hero-video');
   const motion = document.getElementById('motion-control');
@@ -31,6 +16,11 @@
     }, {threshold: .15});
     document.querySelectorAll('.publication-copy, .editorial-interlude blockquote, .preface-intro, .principle, .edition-grid > div').forEach(el => observer.observe(el));
   }
-  const preface = document.getElementById('preface-text');
-  document.querySelector('.interlude-link')?.addEventListener('click', () => { if(preface) preface.open=true; });
+  const account = document.getElementById('account-link');
+  const signup = document.getElementById('signup-link');
+  if (account && signup) {
+    const syncAccount = () => { signup.hidden = account.getAttribute('href') !== '/login'; };
+    new MutationObserver(syncAccount).observe(account, {attributes:true,attributeFilter:['href']});
+    syncAccount();
+  }
 })();
