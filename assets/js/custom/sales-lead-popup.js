@@ -71,27 +71,29 @@
     if (form.dataset.submitting === '1') return;
     try { window.OBI_ANALYTICS?.track('lead_popup_cta'); } catch {}
     const button = form.querySelector('button[type="submit"]');
-    form.dataset.submitting = '1'; button.disabled = true; status.textContent = 'Sending your guide…';
+    form.dataset.submitting = '1'; button.disabled = true; status.textContent = 'Creating your reader account…';
     try {
       const attribution = window.OBI_ANALYTICS?.attribution?.() || null;
       const visitorKey = window.OBI_ANALYTICS?.visitorKey?.() || '';
-      const response = await window.OBI_API.fetch('/api/guide/request', {
+      const email = document.getElementById('sales-lead-email').value.trim().toLowerCase();
+      const password = document.getElementById('sales-lead-password').value;
+      const register = await window.OBI_API.fetch('/api/account/register', {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          name: document.getElementById('sales-lead-first-name').value.trim(),
-          email: document.getElementById('sales-lead-email').value.trim(),
-          source: 'website_popup', lead_magnet: 'seven_questions_success',
-          marketing: document.getElementById('sales-lead-marketing').checked,
-          consent_source: 'website_popup', privacy_policy_version: 'privacy-current', visitor_key, attribution,
-        }),
+        body: JSON.stringify({ email, password }),
       });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'We could not save your request. Please try again.');
-      try { window.OBI_ANALYTICS?.track('lead_captured'); window.OBI_ANALYTICS?.track('guide_signup'); } catch {}
-      form.hidden = true; dismiss.hidden = true; success.hidden = false;
-      status.textContent = result.emailed ? 'Your guide is on its way.' : 'Email delivery is temporarily unavailable. You can read the guide online now.';
-      if (!result.emailed) document.getElementById('sales-lead-guide-link').hidden = false;
-      success.querySelector('a')?.focus?.();
+      if (!register.ok) {
+        const registerBody = await register.json().catch(() => ({}));
+        if (register.status !== 409) throw new Error(registerBody.error || 'We could not create your reader account. Please try again.');
+        const login = await window.OBI_API.fetch('/api/account/login', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }),
+        });
+        if (!login.ok) {
+          const loginBody = await login.json().catch(() => ({}));
+          throw new Error(loginBody.error || 'This email is already registered. Check your password or sign in first.');
+        }
+      }
+      try { sessionStorage.setItem('obi-ism.preview-context', JSON.stringify({ name: document.getElementById('sales-lead-first-name').value.trim(), marketing: document.getElementById('sales-lead-marketing').checked, visitorKey, attribution })); } catch {}
+      location.assign('/preview.html');
     } catch (error) {
       status.textContent = error.message || 'We could not save your request. Please try again.';
     } finally { form.dataset.submitting = '0'; button.disabled = false; }
