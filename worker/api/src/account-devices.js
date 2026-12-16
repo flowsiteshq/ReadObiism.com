@@ -56,6 +56,12 @@ export async function registerAccountDevice(db, { accountId, deviceHash, metadat
     pwa: metadata.pwa ? 1 : 0,
     nickname: clean(nickname, 80),
   };
+  // This product uses one active device per account. A new successful reader
+  // authorization moves the active slot and preserves the previous record as
+  // revoked history for support/admin visibility.
+  await db.prepare(
+    "UPDATE account_devices SET status='revoked',revoked_at=? WHERE account_id=? AND status='active' AND device_hash<>?",
+  ).bind(now, accountId, deviceHash).run();
   const existing = await db.prepare("SELECT id,nickname FROM account_devices WHERE account_id=? AND device_hash=?")
     .bind(accountId, deviceHash)
     .first();

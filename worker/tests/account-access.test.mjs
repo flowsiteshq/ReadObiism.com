@@ -30,7 +30,7 @@ async function seed(db) {
 
 const jsonRequest = (url, method, body, headers = {}) => new Request(url, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
-test('account owners can register multiple devices and sync reader state', async () => {
+test('account owners move one active device and retain synced reader state', async () => {
   const db = database();
   const env = { OBI_DB: db };
   const sessionId = await seed(db);
@@ -54,4 +54,6 @@ test('account owners can register multiple devices and sync reader state', async
   const body = await devices.json();
   assert.equal(body.devices.length, 2);
   assert.equal(body.devices.filter((device) => device.current).length, 1);
+  assert.equal(body.devices.filter((device) => device.status === 'active').length, 1);
+  assert.equal(body.devices.filter((device) => device.status === 'revoked').length, 1);
 });
