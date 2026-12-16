@@ -23,12 +23,17 @@ const id = () => `dev_${Array.from(crypto.getRandomValues(new Uint8Array(18)), (
 
 export async function ensureAccountDeviceSchema(db) {
   if (!db || initialized.has(db)) return;
+  const statements = schema.split(";").map((statement) => statement.trim()).filter(Boolean);
+  if (typeof db.batch === "function") {
+    await db.batch(statements.map((statement) => db.prepare(statement)));
+    initialized.add(db);
+    return;
+  }
   if (typeof db.exec === "function") {
     await db.exec(schema);
     initialized.add(db);
     return;
   }
-  const statements = schema.split(";").map((statement) => statement.trim()).filter(Boolean);
   for (const statement of statements) {
     const prepared = db.prepare(statement);
     if (typeof prepared.run === "function") await prepared.run();
