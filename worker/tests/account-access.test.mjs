@@ -39,13 +39,18 @@ test('account owners move one active device and retain synced reader state', asy
   const cookie = registration.headers.get('set-cookie').split(';')[0];
   const firstToken = 'f'.repeat(48);
   const secondToken = 'g'.repeat(48);
-  for (const deviceToken of [firstToken, secondToken]) {
-    const claim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: deviceToken }, { Cookie: cookie }), env);
-    assert.equal(claim.status, 200, await claim.clone().text());
-    assert.equal((await claim.json()).accountAccess, true);
-  }
+  const firstClaim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: firstToken }, { Cookie: cookie }), env);
+  assert.equal(firstClaim.status, 200, await firstClaim.clone().text());
+  assert.equal((await firstClaim.json()).accountAccess, true);
   const saved = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/state', 'POST', { session_id: sessionId, device_token: firstToken, section_id: 'chapter-one', bookmark: true, note: 'Keep this.', progress: 0.42 }, { Cookie: cookie }), env);
   assert.equal(saved.status, 200, await saved.clone().text());
+  const secondClaim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: secondToken }, { Cookie: cookie }), env);
+  assert.equal(secondClaim.status, 200, await secondClaim.clone().text());
+  assert.equal((await secondClaim.json()).accountAccess, true);
+  const firstReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': firstToken } }), env);
+  assert.equal(firstReader.status, 401);
+  const secondReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  assert.equal(secondReader.status, 200, await secondReader.clone().text());
   const synced = await worker.fetch(new Request(`https://readobiism.com/api/reader/state?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
   assert.equal(synced.status, 200);
   assert.equal((await synced.json()).last.progress, 0.42);

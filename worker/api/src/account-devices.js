@@ -98,6 +98,25 @@ export async function listAccountDevices(db, accountId, currentHash = "") {
   }));
 }
 
+export async function touchActiveAccountDevice(db, { accountId, deviceHash, metadata = {} }) {
+  await ensureAccountDeviceSchema(db);
+  const existing = await db.prepare(
+    "SELECT id,nickname,first_seen_at,status FROM account_devices WHERE account_id=? AND device_hash=?",
+  ).bind(accountId, deviceHash).first();
+  if (!existing || existing.status !== "active") return null;
+  const now = new Date().toISOString();
+  const values = {
+    platform: clean(metadata.platform, 40),
+    operatingSystem: clean(metadata.operatingSystem, 40),
+    browser: clean(metadata.browser, 60),
+    pwa: metadata.pwa ? 1 : 0,
+  };
+  await db.prepare(
+    "UPDATE account_devices SET platform=?,operating_system=?,browser=?,pwa=?,last_active_at=? WHERE id=? AND status='active'",
+  ).bind(values.platform, values.operatingSystem, values.browser, values.pwa, now, existing.id).run();
+  return { ...existing, ...values, last_active_at: now, status: "active" };
+}
+
 export async function revokeAccountDevice(db, accountId, deviceId) {
   await ensureAccountDeviceSchema(db);
   const now = new Date().toISOString();

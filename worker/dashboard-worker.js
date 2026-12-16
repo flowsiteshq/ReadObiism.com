@@ -43,7 +43,7 @@ import { encodeWatermark } from "./api/src/watermark.js";
 import { ensureReaderStateSchema } from "./api/src/reader-state-schema.js";
 import { ensurePasswordResetSchema, sendPasswordReset } from "./api/src/password-reset.js";
 import { bytesToBase64, passwordDigest, passwordSalt } from "./api/src/passwords.js";
-import { ensureAccountDeviceSchema, registerAccountDevice, listAccountDevices, revokeAccountDevice } from "./api/src/account-devices.js";
+import { ensureAccountDeviceSchema, registerAccountDevice, touchActiveAccountDevice, listAccountDevices, revokeAccountDevice } from "./api/src/account-devices.js";
 import { ensurePreviewSchema, previewCatalog, createPreview, previewForAccount, previewExcerpt } from "./api/src/preview-access.js";
 
 // OBI-ISM production payment and entitlement worker.
@@ -2650,8 +2650,15 @@ async function registerReaderDevice(env, request, account, deviceToken, nickname
 async function authorizeReaderDevice(request, env, sessionId, deviceToken) {
   const owned = await accountOwnsSession(env, request, sessionId);
   if (owned.purchase) {
-    const registered = await registerReaderDevice(env, request, owned.account, deviceToken);
-    return { ...registered, account: owned.account, accountOwned: true };
+    const metadata = await requestDeviceMetadata(request);
+    const deviceHash = await hashDeviceToken(deviceToken);
+    const active = await touchActiveAccountDevice(env.OBI_DB, {
+      accountId: owned.account.id,
+      deviceHash,
+      metadata,
+    });
+    if (!active) return null;
+    return { deviceHash, device: active, metadata, account: owned.account, accountOwned: true };
   }
   const deviceHash = await hashDeviceToken(deviceToken);
   const bound = await env.OBI_DB.prepare(
