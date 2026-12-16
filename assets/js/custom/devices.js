@@ -42,8 +42,10 @@
     const data = await response.json().catch(() => ({}));
     if (response.status === 401) { location.assign("/login?next=devices"); return; }
     if (!response.ok) throw new Error(data.error || "Could not load your devices.");
-    status.textContent = data.devices?.length ? `${data.devices.length} registered device${data.devices.length === 1 ? "" : "s"}.` : "";
-    render(data.devices || []);
+    const devices = data.devices || [];
+    const active = devices.filter((device) => device.status === "active").length;
+    status.textContent = devices.length ? `${active} active device${active === 1 ? "" : "s"} · ${devices.length} device record${devices.length === 1 ? "" : "s"} total.` : "";
+    render(devices);
   }
   load().catch((error) => { status.textContent = error.message || "Could not load your devices."; status.classList.add("error"); });
 })();

@@ -28,7 +28,7 @@
       const current = document.querySelector(".chapter-label")?.textContent?.trim();
       const banner = document.createElement("aside");
       banner.className = "reader-welcome";
-      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is ready. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><a href="/devices.html">VIEW MY DEVICES</a></div>`;
+      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is active on this device. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><a href="/devices.html">VIEW DEVICE HISTORY</a></div>`;
       const shell = document.querySelector(".reader-shell");
       shell.prepend(banner);
       banner.querySelector("[data-continue]")?.addEventListener("click", () => banner.remove());
