@@ -142,6 +142,10 @@
       };
       const offerTransfer = async (deviceToken) => {
         app.className = "access-state transfer-access";
+        app.innerHTML = `<div class="transfer-card"><a class="transfer-brand" href="/" aria-label="OBI-ISM home">OBI<span>–ISM</span></a><p class="transfer-eyebrow">YOUR OBI-ISM ACCOUNT</p><h1>Sign in to <em>continue.</em></h1><p class="transfer-intro">Your edition belongs to your account. Sign in on this device to restore access without a transfer fee.</p><div class="transfer-policy"><strong>Access follows your account.</strong><p>Once signed in, your reading progress, bookmarks and notes stay available across your supported devices.</p></div><a class="transfer-primary" href="/login?next=reader">SIGN IN TO CONTINUE <span aria-hidden="true">${ARROW}</span></a><a class="transfer-back" href="mailto:admin@readobiism.com?subject=OBI-ISM%20reader%20support">Need help? Contact support</a></div>`;
+        return;
+        // Kept below for compatibility with old transfer-return URLs. Account
+        // owners never enter this paid-transfer path anymore.
         let transferEnabled = false;
         try {
           const flags = await apiFetch("/api/features", { cache: "no-store" });
@@ -669,9 +673,15 @@
         const help = document.getElementById("reader-install-help");
         if (!button) return;
         const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+        const android = /android/i.test(navigator.userAgent);
         const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
         if (standalone) { button.hidden = true; return; }
-        if (ios || deferredInstallPrompt) button.hidden = false;
+        button.hidden = false;
+        if (help) help.innerHTML = ios
+          ? "On iPhone or iPad, open this page in Safari, tap Share, then choose <strong>Add to Home Screen</strong>. You can also continue in this browser."
+          : android
+            ? "On Android, open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. You can also continue in this browser."
+            : "On desktop, use the install icon in your browser address bar or menu. You can also continue in this browser.";
         button.addEventListener("click", async () => {
           if (deferredInstallPrompt) {
             deferredInstallPrompt.prompt();
@@ -724,6 +734,7 @@
           if (!claim.ok) {
             if (claim.status !== 404) { try { window.OBI_ANALYTICS?.track("payment_verification_failed"); } catch {} }
             if (claim.body && claim.body.code === "expired") return fail(claim.body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
+            if (claim.status === 401) return offerTransfer(deviceToken);
             if (claim.status === 409 && !/gift/i.test(claim.body.error || "")) return offerTransfer(deviceToken);
             if (claim.status === 429) {
               const seconds = Number(claim.body.retryAfter);
