@@ -2,6 +2,7 @@ import { analyticsSummary } from './analytics.js';
 // Read-only administrative views. Never return password, session or device hashes.
 import { bulkOrderClaims, ensureBulkOrders } from './bulk-orders.js';
 import { ensureDeviceSchema } from './device-schema.js';
+import { ensureAccountDeviceSchema } from './account-devices.js';
 import { ensureFeedbackSchema } from './feedback-schema.js';
 import { ensureEditions, editionList, liveEdition } from './edition-store.js';
 import { getAccessDays } from './pricing-store.js';
@@ -35,12 +36,13 @@ export async function adminData(request, env) {
     });
   }
   if (url.pathname === '/api/admin/overview') {
+    await ensureAccountDeviceSchema(db);
     await ensureBulkOrders(env);
     const totals = await db.prepare(`SELECT
       (SELECT COUNT(*) FROM obi_accounts) AS readers,
       (SELECT COUNT(*) FROM purchases WHERE (amount_cents>0 OR checkout_session_id LIKE 'cs_promo_%' OR checkout_session_id LIKE 'cs_manual_%') AND COALESCE(payment_intent_id,'') NOT LIKE 'local-bulk-test:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-order:%' AND COALESCE(payment_intent_id,'') NOT LIKE 'bulk-seat:%') + (SELECT COALESCE(SUM(quantity),0) FROM bulk_orders WHERE paid_at IS NOT NULL AND total_minor>0) AS purchases,
       (SELECT COUNT(*) FROM purchases WHERE status='active' AND (expires_at IS NULL OR expires_at > ?)) AS active_editions,
-      (SELECT COUNT(*) FROM reader_devices WHERE device_hash NOT IN ('UNBOUND','UNBOUND_ACCOUNT')) AS devices,
+      (SELECT COUNT(*) FROM account_devices WHERE status='active') AS devices,
       (SELECT COUNT(*) FROM gift_orders) AS gifts,
       (SELECT COUNT(*) FROM book_sections) AS sections,
       (SELECT COUNT(*) FROM device_transfer_audit) AS transfers`).bind(new Date().toISOString()).first();
@@ -64,6 +66,7 @@ export async function adminData(request, env) {
   }
   if (url.pathname === '/api/admin/devices') {
     await ensureDeviceSchema(env);
+    await ensureAccountDeviceSchema(db);
   }
   if (url.pathname === '/api/admin/feedback') {
     await ensureFeedbackSchema(env);
@@ -96,11 +99,14 @@ export async function adminData(request, env) {
     query = `SELECT * FROM (${combined}) WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY granted_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?`;
     count = `SELECT COUNT(*) AS total FROM (${combined}) WHERE purchaser_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'`;
   } else if (url.pathname === '/api/admin/devices') {
-    query = `SELECT d.checkout_session_id,d.claimed_at,d.metadata_json AS metadata,p.purchaser_email,
-      CASE WHEN d.device_hash IN ('UNBOUND','UNBOUND_ACCOUNT') THEN 'Awaiting activation' ELSE 'Bound' END AS binding_status
-      FROM reader_devices d LEFT JOIN purchases p ON p.checkout_session_id=d.checkout_session_id
-      WHERE d.checkout_session_id LIKE ? ESCAPE '\\' OR p.purchaser_email LIKE ? ESCAPE '\\' ORDER BY d.claimed_at DESC,d.checkout_session_id DESC LIMIT ? OFFSET ?`;
-    count = "SELECT COUNT(*) AS total FROM reader_devices d LEFT JOIN purchases p ON p.checkout_session_id=d.checkout_session_id WHERE d.checkout_session_id LIKE ? ESCAPE '\\' OR p.purchaser_email LIKE ? ESCAPE '\\'";
+    query = `SELECT d.id AS device_id,d.account_id,d.first_seen_at AS claimed_at,d.last_active_at,d.platform,d.operating_system,d.browser,d.pwa,d.nickname,
+      json_object('platform',d.platform,'operatingSystem',d.operating_system,'browser',d.browser,'pwa',d.pwa,'nickname',d.nickname) AS metadata,
+      a.email AS purchaser_email,CASE WHEN d.status='revoked' THEN 'Revoked' ELSE 'Active' END AS binding_status,
+      (SELECT COUNT(*) FROM account_devices x WHERE x.account_id=d.account_id AND x.status='active') AS device_count
+      FROM account_devices d LEFT JOIN obi_accounts a ON a.id=d.account_id
+      WHERE d.id LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\' OR d.browser LIKE ? ESCAPE '\\'
+      ORDER BY d.last_active_at DESC,d.id DESC LIMIT ? OFFSET ?`;
+    count = "SELECT COUNT(*) AS total FROM account_devices d LEFT JOIN obi_accounts a ON a.id=d.account_id WHERE d.id LIKE ? ESCAPE '\\' OR a.email LIKE ? ESCAPE '\\' OR d.platform LIKE ? ESCAPE '\\' OR d.browser LIKE ? ESCAPE '\\'";
   } else if (url.pathname === '/api/admin/gifts') {
     query = "SELECT buyer_email,recipient_email,checkout_session_id,status,created_at,redeemed_at,substr(code,-4) AS code_last4 FROM gift_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR recipient_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC,checkout_session_id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM gift_orders WHERE buyer_email LIKE ? ESCAPE '\\' OR recipient_email LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
@@ -117,7 +123,7 @@ export async function adminData(request, env) {
     query = "SELECT id,purchaser_email,checkout_session_id,rating,comment,created_at,updated_at FROM book_feedback WHERE purchaser_email LIKE ? ESCAPE '\\' OR comment LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?";
     count = "SELECT COUNT(*) AS total FROM book_feedback WHERE purchaser_email LIKE ? ESCAPE '\\' OR comment LIKE ? ESCAPE '\\' OR checkout_session_id LIKE ? ESCAPE '\\'";
   } else return json({ error: 'Not found' }, 404);
-  const filters = ['/api/admin/gifts', '/api/admin/feedback', '/api/admin/bulk-orders'].includes(url.pathname) ? [pattern, pattern, pattern] : [pattern, pattern];
+  const filters = ['/api/admin/gifts', '/api/admin/feedback', '/api/admin/bulk-orders'].includes(url.pathname) ? [pattern, pattern, pattern] : url.pathname === '/api/admin/devices' ? [pattern, pattern, pattern, pattern] : [pattern, pattern];
   const [items, total] = await Promise.all([rows(db, query, ...filters, size, offset), db.prepare(count).bind(...filters).first()]);
   return json({ items, total: total.total, page, pageSize: size });
 }

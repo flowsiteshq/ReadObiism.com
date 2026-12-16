@@ -43,6 +43,7 @@ import { encodeWatermark } from "./api/src/watermark.js";
 import { ensureReaderStateSchema } from "./api/src/reader-state-schema.js";
 import { ensurePasswordResetSchema, sendPasswordReset } from "./api/src/password-reset.js";
 import { bytesToBase64, passwordDigest, passwordSalt } from "./api/src/passwords.js";
+import { ensureAccountDeviceSchema, registerAccountDevice, listAccountDevices, revokeAccountDevice } from "./api/src/account-devices.js";
 import { ensurePreviewSchema, previewCatalog, createPreview, previewForAccount, previewExcerpt } from "./api/src/preview-access.js";
 
 // OBI-ISM production payment and entitlement worker.
@@ -230,6 +231,18 @@ async function requestDeviceMetadata(request) {
   const mobile =
     request.headers.get("sec-ch-ua-mobile") === "?1" ||
     /mobile|android|iphone|ipad/i.test(userAgent);
+  const operatingSystem =
+    /android/i.test(userAgent) ? "Android" :
+    /iphone|ipad|ipod|ios/i.test(userAgent) ? "iOS" :
+    /windows/i.test(userAgent) ? "Windows" :
+    /macintosh|mac os/i.test(userAgent) ? "macOS" :
+    /linux/i.test(userAgent) ? "Linux" : "Unknown";
+  const browser =
+    /edg\//i.test(userAgent) ? "Edge" :
+    /chrome\//i.test(userAgent) ? "Chrome" :
+    /firefox\//i.test(userAgent) ? "Firefox" :
+    /safari\//i.test(userAgent) && !/chrome\//i.test(userAgent) ? "Safari" :
+    /opera|opr\//i.test(userAgent) ? "Opera" : "Browser";
   return {
     ipHash: await hashDeviceToken(clientIp(request)),
     country: String(cf.country || "").slice(0, 2),
@@ -237,8 +250,11 @@ async function requestDeviceMetadata(request) {
     region: String(cf.region || "").slice(0, 80),
     asn: cf.asn ? Number(cf.asn) : null,
     platform,
+    operatingSystem,
+    browser,
     mobile: Boolean(mobile),
     userAgent,
+    pwa: request.headers.get("x-obi-pwa") === "1",
   };
 }
 
@@ -390,6 +406,7 @@ async function ensure(env) {
   await env.OBI_DB.exec(schema);
   await ensureAccountSchema(env);
   await ensureDeviceSchema(env);
+  await ensureAccountDeviceSchema(env.OBI_DB);
   await ensureFeedbackSchema(env);
   await ensurePurchaseSchema(env);
   await ensureReaderStateSchema(env);
@@ -714,7 +731,7 @@ async function accountPurchase(env, email) {
   const expired = await env.OBI_DB.prepare("SELECT p.checkout_session_id FROM purchases p JOIN read_along_subscriptions r ON r.checkout_session_id=p.checkout_session_id WHERE lower(p.purchaser_email)=lower(?) AND p.status='active' AND p.expires_at<=? LIMIT 3").bind(email,new Date().toISOString()).all();
   for (const item of expired.results || []) await refreshReadAlongIfExpired(env,item.checkout_session_id);
   const row = await env.OBI_DB.prepare(
-    `SELECT p.checkout_session_id,p.expires_at FROM purchases p
+    `SELECT p.checkout_session_id,p.expires_at,p.reader_name FROM purchases p
     LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
     WHERE p.status='active' AND (p.expires_at IS NULL OR p.expires_at > ?)
       AND (p.checkout_session_id GLOB 'obi_*' OR p.checkout_session_id GLOB 'cs_*')
@@ -729,7 +746,7 @@ async function accountPurchase(env, email) {
 
 async function latestAccountPurchase(env, email) {
   const row = await env.OBI_DB.prepare(
-    `SELECT p.checkout_session_id,p.expires_at,p.status FROM purchases p
+    `SELECT p.checkout_session_id,p.expires_at,p.status,p.reader_name FROM purchases p
     LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
     WHERE p.status='active'
       AND (p.checkout_session_id GLOB 'obi_*' OR p.checkout_session_id GLOB 'cs_*')
@@ -1358,6 +1375,7 @@ async function accountAccess(request, env) {
     {
       authenticated: true,
       email: account.email,
+      readerName: latest?.reader_name || "",
       phone: acc?.phone || "",
       email_verified: acc?.email_verified === 1,
       phone_verified: acc?.phone_verified === 1,
@@ -1368,6 +1386,25 @@ async function accountAccess(request, env) {
     },
     request,
   );
+}
+
+async function accountDevices(request, env) {
+  const account = await accountFromRequest(request, env);
+  if (!account) return reply({ error: "Sign in to manage your devices." }, request, { status: 401 });
+  await ensure(env);
+  const deviceToken = request.headers.get("x-obi-device-token") || "";
+  const currentHash = validDeviceToken(deviceToken) ? await hashDeviceToken(deviceToken) : "";
+  if (request.method === "GET") {
+    return reply({ devices: await listAccountDevices(env.OBI_DB, account.id, currentHash) }, request);
+  }
+  if (request.method !== "POST") return reply({ error: "Method not allowed." }, request, { status: 405 });
+  const body = await request.json().catch(() => ({}));
+  const deviceId = typeof body.device_id === "string" ? body.device_id.trim().slice(0, 80) : "";
+  if (!/^dev_[a-f0-9]{36}$/.test(deviceId)) return reply({ error: "Choose a valid device." }, request, { status: 400 });
+  const removed = await revokeAccountDevice(env.OBI_DB, account.id, deviceId);
+  return removed
+    ? reply({ removed: true }, request)
+    : reply({ error: "That device was not found for this account." }, request, { status: 404 });
 }
 
 async function previewStart(request, env) {
@@ -2226,6 +2263,21 @@ async function claimReader(request, env) {
       status: 404,
     });
   }
+  const owner = await accountOwnsSession(env, request, sessionId);
+  if (owner.purchase) {
+    const registered = await registerReaderDevice(env, request, owner.account, deviceToken);
+    const metadataJson = JSON.stringify(registered.metadata);
+    await env.OBI_DB.prepare(
+      "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at,metadata_json) VALUES (?,?,?,?)",
+    ).bind(sessionId, registered.deviceHash, new Date().toISOString(), metadataJson).run();
+    await env.OBI_DB.prepare(
+      "UPDATE reader_devices SET metadata_json=? WHERE checkout_session_id=?",
+    ).bind(metadataJson, sessionId).run();
+    await env.OBI_DB.prepare(
+      "INSERT OR IGNORE INTO reader_activations (checkout_session_id,activated_at) VALUES (?,?)",
+    ).bind(sessionId, new Date().toISOString()).run().catch(() => null);
+    return reply({ access: true, deviceBound: false, accountAccess: true, deviceId: registered.device?.id || null }, request);
+  }
   const deviceHash = await hashDeviceToken(deviceToken);
   const metadataJson = JSON.stringify(await requestDeviceMetadata(request));
   const existing = await env.OBI_DB.prepare(
@@ -2240,9 +2292,7 @@ async function claimReader(request, env) {
     if (!(await transferOwner(env, sessionId, owner.email))) return reply({ error: "This edition belongs to another account." }, request, { status: 403 });
   }
   if (existing && !["UNBOUND", "UNBOUND_ACCOUNT"].includes(existing.device_hash) && !same(existing.device_hash, deviceHash))
-    return reply({ error: "This edition is already active on another device." }, request, {
-      status: 409,
-    });
+    return reply({ error: "Sign in to the account that owns this edition to use it on this device." }, request, { status: 401 });
   if (!existing) {
     await env.OBI_DB.prepare(
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at,metadata_json) VALUES (?,?,?,?)",
@@ -2570,10 +2620,47 @@ async function claimBulkOrderEndpoint(request, env) {
 // Legacy clients can still complete the older email-code transfer flow.
 async function transferOwner(env, sessionId, email) {
   return env.OBI_DB.prepare(
-    "SELECT p.checkout_session_id,p.granted_at,p.expires_at FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id WHERE p.checkout_session_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?) AND ((g.checkout_session_id IS NULL AND p.purchaser_email=?) OR (g.status='redeemed' AND g.recipient_email=?))",
+    "SELECT p.checkout_session_id,p.granted_at,p.expires_at FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id WHERE p.checkout_session_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?) AND ((g.checkout_session_id IS NULL AND lower(p.purchaser_email)=lower(?)) OR (g.status='redeemed' AND lower(g.recipient_email)=lower(?)))",
   )
     .bind(sessionId, new Date().toISOString(), email, email)
     .first();
+}
+
+async function accountOwnsSession(env, request, sessionId) {
+  const account = await accountFromRequest(request, env);
+  if (!account) return { account: null, purchase: null };
+  return { account, purchase: await transferOwner(env, sessionId, account.email) };
+}
+
+async function registerReaderDevice(env, request, account, deviceToken, nickname = "") {
+  const metadata = await requestDeviceMetadata(request);
+  const deviceHash = await hashDeviceToken(deviceToken);
+  const device = await registerAccountDevice(env.OBI_DB, {
+    accountId: account.id,
+    deviceHash,
+    metadata,
+    nickname,
+  });
+  return { deviceHash, device, metadata };
+}
+
+// Account-owned editions are authorized by the authenticated account. The
+// legacy reader_devices row remains as a compatibility fallback for older
+// guest activations, but it is never the source of truth for an account owner.
+async function authorizeReaderDevice(request, env, sessionId, deviceToken) {
+  const owned = await accountOwnsSession(env, request, sessionId);
+  if (owned.purchase) {
+    const registered = await registerReaderDevice(env, request, owned.account, deviceToken);
+    return { ...registered, account: owned.account, accountOwned: true };
+  }
+  const deviceHash = await hashDeviceToken(deviceToken);
+  const bound = await env.OBI_DB.prepare(
+    "SELECT device_hash,metadata_json FROM reader_devices WHERE checkout_session_id=?",
+  ).bind(sessionId).first();
+  if (!bound || !same(bound.device_hash, deviceHash)) return null;
+  let metadata = {};
+  try { metadata = JSON.parse(bound.metadata_json || "{}"); } catch { /* optional legacy metadata */ }
+  return { deviceHash, metadata, account: null, accountOwned: false };
 }
 
 function transferOriginAllowed(request) {
@@ -2608,6 +2695,8 @@ async function directDeviceTransfer(request, env) {
     return reply({ error: 'Invalid transfer request.' }, request, { status: 400 });
   const purchase = await transferOwner(env, body.session_id, account.email);
   if (!purchase) return reply({ error: 'No active edition was found for this account.' }, request, { status: 403 });
+  const registered = await registerReaderDevice(env, request, account, body.device_token);
+  return reply({ access: true, accountAccess: true, deviceId: registered.device?.id || null, message: 'Your edition is ready to open on this device.' }, request);
   const purchasedAt = Date.parse(purchase.granted_at);
   if (!Number.isFinite(purchasedAt)) return reply({ error: 'The purchase date could not be verified. Please contact support.' }, request, { status: 409 });
   const device = await env.OBI_DB.prepare('SELECT device_hash FROM reader_devices WHERE checkout_session_id=?').bind(body.session_id).first();
@@ -2678,6 +2767,8 @@ async function startDeviceTransfer(request, env) {
   }
   const purchase = await transferOwner(env, body.session_id, account.email);
   if (!purchase) return reply({ error: "No active edition was found for this account." }, request, { status: 403 });
+  const registered = await registerReaderDevice(env, request, account, body.device_token);
+  return reply({ access: true, accountAccess: true, deviceId: registered.device?.id || null, message: "Your edition is ready to open on this device." }, request);
   const purchasedAt = Date.parse(purchase.granted_at);
   if (!Number.isFinite(purchasedAt)) return reply({ error: "The purchase date could not be verified. Please contact support." }, request, { status: 409 });
   const freeDays = await getTransferFreeDays(env);
@@ -2919,6 +3010,11 @@ async function completeTransferPayment(request, env) {
   if (!account) return reply({ error: "Please sign in to finish your transfer." }, request, { status: 401 });
   const body = await request.json().catch(() => ({}));
   if (!validOrder(body.order_id) || !validDeviceToken(body.device_token)) return reply({ error: "Invalid transfer payment." }, request, { status: 400 });
+  const ownedEdition = await accountPurchase(env, account.email);
+  if (ownedEdition) {
+    const registered = await registerReaderDevice(env, request, account, body.device_token);
+    return reply({ access: true, accountAccess: true, sessionId: ownedEdition.checkout_session_id, deviceId: registered.device?.id || null, message: "Your edition is ready to open on this device." }, request);
+  }
   await ensureTransferPayments(env);
   const order = await env.OBI_DB.prepare("SELECT * FROM transfer_payments WHERE id=? AND account_id=?").bind(body.order_id, account.id).first();
   if (!order || !same(order.new_device_hash, await hashDeviceToken(body.device_token))) return reply({ error: "Transfer payment was not found for this account and browser." }, request, { status: 404 });
@@ -3165,21 +3261,25 @@ async function readerState(request, env) {
   if (rateLimited) return rateLimited;
   if (!(await activePurchase(env, sessionId)))
     return reply({ error: "Reader access is not active" }, request, { status: 403 });
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const bound = await env.OBI_DB.prepare(
-    "SELECT device_hash FROM reader_devices WHERE checkout_session_id=?",
-  )
-    .bind(sessionId)
-    .first();
-  if (!bound || !same(bound.device_hash, deviceHash))
-    return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
+  const authorization = await authorizeReaderDevice(request, env, sessionId, deviceToken);
+  if (!authorization)
+    return reply({ error: "Sign in to the account that owns this edition to continue reading." }, request, { status: 401 });
+  const { deviceHash, accountOwned } = authorization;
   if (request.method === "GET") {
     const rows = await env.OBI_DB.prepare(
-      "SELECT section_id,bookmark,note,progress,updated_at FROM reader_state WHERE checkout_session_id=? AND device_hash=? ORDER BY updated_at DESC",
+      accountOwned
+        ? "SELECT section_id,bookmark,note,progress,updated_at FROM reader_state WHERE checkout_session_id=? ORDER BY updated_at DESC"
+        : "SELECT section_id,bookmark,note,progress,updated_at FROM reader_state WHERE checkout_session_id=? AND device_hash=? ORDER BY updated_at DESC",
     )
-      .bind(sessionId, deviceHash)
+      .bind(...(accountOwned ? [sessionId] : [sessionId, deviceHash]))
       .all();
-    const items = rows.results || [];
+    const items = [];
+    const seenSections = new Set();
+    for (const item of rows.results || []) {
+      if (seenSections.has(item.section_id)) continue;
+      seenSections.add(item.section_id);
+      items.push(item);
+    }
     const last = items.find((item) => Number(item.progress) > 0) || items[0] || null;
     return reply({ items, last }, request);
   }
@@ -3193,9 +3293,11 @@ async function readerState(request, env) {
   if (!section)
     return reply({ error: "That section is not available." }, request, { status: 404 });
   const existing = await env.OBI_DB.prepare(
-    "SELECT bookmark,note,progress FROM reader_state WHERE checkout_session_id=? AND device_hash=? AND section_id=?",
+    accountOwned
+      ? "SELECT rowid,device_hash,bookmark,note,progress FROM reader_state WHERE checkout_session_id=? AND section_id=? ORDER BY updated_at DESC LIMIT 1"
+      : "SELECT rowid,device_hash,bookmark,note,progress FROM reader_state WHERE checkout_session_id=? AND device_hash=? AND section_id=?",
   )
-    .bind(sessionId, deviceHash, sectionId)
+    .bind(...(accountOwned ? [sessionId, sectionId] : [sessionId, deviceHash, sectionId]))
     .first();
   const bookmark =
     body.bookmark === undefined ? Number(existing?.bookmark || 0) : body.bookmark ? 1 : 0;
@@ -3210,13 +3312,17 @@ async function readerState(request, env) {
       ? Number(existing?.progress || 0)
       : Math.min(1, Math.max(0, Number(body.progress) || 0));
   const now = new Date().toISOString();
-  await env.OBI_DB.prepare(
-    `INSERT INTO reader_state (checkout_session_id,device_hash,section_id,bookmark,note,progress,updated_at)
-    VALUES (?,?,?,?,?,?,?)
-    ON CONFLICT(checkout_session_id,device_hash,section_id) DO UPDATE SET bookmark=excluded.bookmark,note=excluded.note,progress=excluded.progress,updated_at=excluded.updated_at`,
-  )
-    .bind(sessionId, deviceHash, sectionId, bookmark, note, progress, now)
-    .run();
+  if (existing && accountOwned) {
+    await env.OBI_DB.prepare(
+      "UPDATE reader_state SET device_hash=?,bookmark=?,note=?,progress=?,updated_at=? WHERE rowid=?",
+    ).bind(deviceHash, bookmark, note, progress, now, existing.rowid).run();
+  } else {
+    await env.OBI_DB.prepare(
+      `INSERT INTO reader_state (checkout_session_id,device_hash,section_id,bookmark,note,progress,updated_at)
+      VALUES (?,?,?,?,?,?,?)
+      ON CONFLICT(checkout_session_id,device_hash,section_id) DO UPDATE SET bookmark=excluded.bookmark,note=excluded.note,progress=excluded.progress,updated_at=excluded.updated_at`,
+    ).bind(sessionId, deviceHash, sectionId, bookmark, note, progress, now).run();
+  }
   return reply(
     { saved: true, state: { section_id: sectionId, bookmark, note, progress, updated_at: now } },
     request,
@@ -3242,23 +3348,21 @@ async function readerFeedback(request, env) {
   if (rateLimited) return rateLimited;
   if (!(await activePurchase(env, sessionId)))
     return reply({ error: "Reader access is not active" }, request, { status: 403 });
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const bound = await env.OBI_DB.prepare(
-    "SELECT device_hash FROM reader_devices WHERE checkout_session_id=?",
-  )
-    .bind(sessionId)
-    .first();
-  if (!bound || !same(bound.device_hash, deviceHash))
-    return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
+  const authorization = await authorizeReaderDevice(request, env, sessionId, deviceToken);
+  if (!authorization)
+    return reply({ error: "Sign in to the account that owns this edition to continue reading." }, request, { status: 401 });
+  const { deviceHash, accountOwned } = authorization;
   const summaryRow = async () =>
     env.OBI_DB.prepare(
       "SELECT count(*) AS count, round(avg(rating),2) AS average FROM book_feedback",
     ).first();
   if (request.method === "GET") {
     const feedback = await env.OBI_DB.prepare(
-      "SELECT rating,comment,created_at,updated_at FROM book_feedback WHERE checkout_session_id=? AND device_hash=?",
+      accountOwned
+        ? "SELECT rating,comment,created_at,updated_at FROM book_feedback WHERE checkout_session_id=? ORDER BY updated_at DESC LIMIT 1"
+        : "SELECT rating,comment,created_at,updated_at FROM book_feedback WHERE checkout_session_id=? AND device_hash=?",
     )
-      .bind(sessionId, deviceHash)
+      .bind(...(accountOwned ? [sessionId] : [sessionId, deviceHash]))
       .first();
     const summary = await summaryRow();
     return reply(
@@ -3281,6 +3385,14 @@ async function readerFeedback(request, env) {
     .bind(sessionId)
     .first();
   const now = new Date().toISOString();
+  const previous = accountOwned
+    ? await env.OBI_DB.prepare("SELECT id FROM book_feedback WHERE checkout_session_id=? ORDER BY updated_at DESC LIMIT 1").bind(sessionId).first()
+    : null;
+  if (previous) {
+    await env.OBI_DB.prepare(
+      "UPDATE book_feedback SET device_hash=?,purchaser_email=?,rating=?,comment=?,updated_at=? WHERE id=?",
+    ).bind(deviceHash, purchase?.purchaser_email || "", rating, comment, now, previous.id).run();
+  } else {
   await env.OBI_DB.prepare(
     `INSERT INTO book_feedback (id,checkout_session_id,device_hash,purchaser_email,rating,comment,created_at,updated_at)
     VALUES (?,?,?,?,?,?,?,?)
@@ -3297,6 +3409,7 @@ async function readerFeedback(request, env) {
       now,
     )
     .run();
+  }
   const feedback = await env.OBI_DB.prepare(
     "SELECT rating,comment,created_at,updated_at FROM book_feedback WHERE checkout_session_id=? AND device_hash=?",
   )
@@ -3327,10 +3440,9 @@ async function readerSearch(request, env) {
   if (ipLimited) return ipLimited;
   const activeRow = await activePurchase(env, sessionId);
   if (!activeRow) return accessDenied(env, request, sessionId);
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const device = await env.OBI_DB.prepare("SELECT device_hash FROM reader_devices WHERE checkout_session_id=?").bind(sessionId).first();
-  if (!device || !same(device.device_hash, deviceHash))
-    return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
+  const authorization = await authorizeReaderDevice(request, env, sessionId, deviceToken);
+  if (!authorization)
+    return reply({ error: "Sign in to the account that owns this edition to continue reading." }, request, { status: 401 });
   const deviceLimited = await enforceLimit(request, env, "reader", "reader-device", deviceToken);
   if (deviceLimited) return deviceLimited;
   await ensureSearchIndex(env);
@@ -3358,17 +3470,13 @@ async function reader(request, env) {
   if (ipLimited) return ipLimited;
   const activeRow = await activePurchase(env, sessionId);
   if (!activeRow) return accessDenied(env, request, sessionId);
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const boundDevice = await env.OBI_DB.prepare(
-    "SELECT device_hash,metadata_json FROM reader_devices WHERE checkout_session_id=?",
-  )
-    .bind(sessionId)
-    .first();
-  if (!boundDevice || !same(boundDevice.device_hash, deviceHash))
-    return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
+  const authorization = await authorizeReaderDevice(request, env, sessionId, deviceToken);
+  if (!authorization)
+    return reply({ error: "Sign in to the account that owns this edition to continue reading." }, request, { status: 401 });
+  const { deviceHash, metadata } = authorization;
   let deviceLabel = "";
   try {
-    const meta = JSON.parse(boundDevice.metadata_json || "{}");
+    const meta = metadata || {};
     deviceLabel = [meta.platform, meta.mobile ? "mobile" : "desktop", meta.country]
       .filter(Boolean)
       .join(" · ");
@@ -3612,6 +3720,8 @@ async function handleRequest(request, env) {
     return changeAccountPassword(request, env);
   if (path === "/api/account/access" && request.method === "GET")
     return accountAccess(request, env);
+  if (path === "/api/account/devices" && ['GET', 'POST'].includes(request.method))
+    return accountDevices(request, env);
   if (path === "/api/account/newsletter" && ['GET', 'POST'].includes(request.method)) {
     const account = await accountFromRequest(request, env);
     const response = await newsletterPreferences(request, env, account);

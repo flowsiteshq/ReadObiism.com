@@ -16,10 +16,11 @@
     : "";
   const apiFetch = (path, options = {}) => {
     const token = localStorage.getItem("obi-ism.session-token");
+    const standalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone;
     return fetch(`${base}${path}`, {
       ...options,
       credentials: "include",
-      headers: { ...(options.headers || {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { ...(options.headers || {}), ...(token ? { authorization: `Bearer ${token}` } : {}), ...(standalone ? { "x-obi-pwa": "1" } : {}) },
     });
   };
   window.OBI_API = Object.freeze({ fetch: apiFetch });

@@ -1,0 +1,23 @@
+:root { color-scheme: dark; --ink:#f5f0e6; --muted:#b9b1a2; --gold:#d5ac47; --panel:#171b15; --line:rgba(245,240,230,.14); }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; background:#10130f; color:var(--ink); font-family:Arial,sans-serif; }
+.devices-shell { width:min(760px,calc(100% - 36px)); margin:0 auto; padding:42px 0 64px; }
+.brand { display:inline-block; color:var(--ink); font:700 27px Georgia,serif; text-decoration:none; letter-spacing:-1.5px; }
+.brand span { color:var(--gold); }
+.devices-card { margin-top:54px; padding:clamp(26px,5vw,56px); background:var(--panel); border:1px solid var(--line); }
+.eyebrow { margin:0 0 13px; color:var(--gold); font-size:11px; font-weight:700; letter-spacing:2px; }
+h1 { margin:0; font:700 clamp(38px,7vw,68px)/.95 Georgia,serif; letter-spacing:-2px; }
+.intro { max-width:580px; color:var(--muted); font-size:17px; line-height:1.65; }
+.status { min-height:24px; margin:30px 0 14px; color:var(--muted); }
+.status.error { color:#f0a49c; }
+.device-item { display:flex; align-items:center; justify-content:space-between; gap:18px; padding:20px 0; border-top:1px solid var(--line); }
+.device-main { display:flex; align-items:flex-start; gap:14px; }
+.device-icon { display:grid; place-items:center; width:38px; height:38px; border:1px solid rgba(213,172,71,.55); color:var(--gold); font-size:17px; }
+.device-name { margin:0 0 5px; font-weight:700; }
+.device-meta,.device-seen { margin:0; color:var(--muted); font-size:13px; line-height:1.5; }
+.current { color:var(--gold); font-size:11px; font-weight:700; letter-spacing:1px; }
+.remove { border:1px solid rgba(240,164,156,.55); padding:9px 12px; background:transparent; color:#f0a49c; cursor:pointer; font-size:11px; font-weight:700; letter-spacing:1px; }
+.remove:disabled { opacity:.5; cursor:wait; }
+.device-help { margin:28px 0; color:var(--muted); font-size:13px; line-height:1.6; }
+.back-link { color:var(--gold); font-size:11px; font-weight:700; letter-spacing:1px; text-decoration:none; }
+@media (max-width:540px) { .device-item { align-items:flex-start; flex-direction:column; } .remove { margin-left:52px; } }

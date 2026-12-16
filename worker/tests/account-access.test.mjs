@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import worker from '../dashboard-worker.js';
+
+function database() {
+  const raw = new DatabaseSync(':memory:');
+  const db = {
+    exec: async (sql) => raw.exec(sql),
+    prepare(sql) {
+      const api = { sql, args: [], bind(...args) { api.args = args; return api; }, first: async () => raw.prepare(sql).get(...api.args) || null, all: async () => ({ results: raw.prepare(sql).all(...api.args) }), run: async () => ({ meta: { changes: Number(raw.prepare(sql).run(...api.args).changes) } }) };
+      return api;
+    },
+    batch: async (statements) => statements.map((statement) => ({ meta: { changes: Number(raw.prepare(statement.sql).run(...statement.args).changes) } })),
+    raw,
+  };
+  return db;
+}
+
+async function seed(db) {
+  const now = new Date().toISOString();
+  db.raw.exec(`CREATE TABLE purchases (checkout_session_id TEXT PRIMARY KEY, payment_intent_id TEXT, purchaser_email TEXT, reader_name TEXT, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, product_sku TEXT NOT NULL, status TEXT NOT NULL, granted_at TEXT NOT NULL, expires_at TEXT);
+    CREATE TABLE reader_devices (checkout_session_id TEXT PRIMARY KEY, device_hash TEXT NOT NULL, claimed_at TEXT NOT NULL, metadata_json TEXT);
+    CREATE TABLE book_sections (position INTEGER PRIMARY KEY, section_id TEXT UNIQUE NOT NULL, label TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, paragraphs_json TEXT NOT NULL);`);
+  db.raw.prepare('INSERT INTO purchases (checkout_session_id,purchaser_email,reader_name,amount_cents,currency,product_sku,status,granted_at) VALUES (?,?,?,?,?,?,?,?)').run('obi_' + 'a'.repeat(16), 'owner@example.test', 'Owner', 700000, 'NGN', 'obi_ism_complete_edition', 'active', now);
+  db.raw.prepare('INSERT INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)').run('obi_' + 'a'.repeat(16), 'legacy-device-hash', now);
+  db.raw.prepare('INSERT INTO book_sections (position,section_id,label,title,kind,paragraphs_json) VALUES (?,?,?,?,?,?)').run(1, 'chapter-one', 'CHAPTER ONE', 'Character', 'chapter', '["Opening"]');
+  return 'obi_' + 'a'.repeat(16);
+}
+
+const jsonRequest = (url, method, body, headers = {}) => new Request(url, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+test('account owners can register multiple devices and sync reader state', async () => {
+  const db = database();
+  const env = { OBI_DB: db };
+  const sessionId = await seed(db);
+  const registration = await worker.fetch(jsonRequest('https://readobiism.com/api/account/register', 'POST', { email: 'owner@example.test', password: 'password-123' }, { Origin: 'https://readobiism.com' }), env);
+  assert.equal(registration.status, 200, await registration.clone().text());
+  const cookie = registration.headers.get('set-cookie').split(';')[0];
+  const firstToken = 'f'.repeat(48);
+  const secondToken = 'g'.repeat(48);
+  for (const deviceToken of [firstToken, secondToken]) {
+    const claim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: deviceToken }, { Cookie: cookie }), env);
+    assert.equal(claim.status, 200, await claim.clone().text());
+    assert.equal((await claim.json()).accountAccess, true);
+  }
+  const saved = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/state', 'POST', { session_id: sessionId, device_token: firstToken, section_id: 'chapter-one', bookmark: true, note: 'Keep this.', progress: 0.42 }, { Cookie: cookie }), env);
+  assert.equal(saved.status, 200, await saved.clone().text());
+  const synced = await worker.fetch(new Request(`https://readobiism.com/api/reader/state?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  assert.equal(synced.status, 200);
+  assert.equal((await synced.json()).last.progress, 0.42);
+  const devices = await worker.fetch(new Request('https://readobiism.com/api/account/devices', { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  assert.equal(devices.status, 200);
+  const body = await devices.json();
+  assert.equal(body.devices.length, 2);
+  assert.equal(body.devices.filter((device) => device.current).length, 1);
+});
