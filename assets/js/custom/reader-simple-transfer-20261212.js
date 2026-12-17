@@ -399,8 +399,13 @@
             } else {
               window.scrollTo({ top: 0, behavior: "smooth" });
             }
-          } catch {
-            if (chapters[current].id === metadata.id) reading.innerHTML = `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>We could not load this section. Reconnect and try again.</p><button id="retry-section">RETRY SECTION</button>`;
+          } catch (error) {
+            if (chapters[current].id === metadata.id) {
+              const moved = error?.code === "session_moved";
+              reading.innerHTML = moved
+                ? `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>Your reading session ended because this account was signed in on another device. Sign in again to transfer the edition here.</p><a class="retry" href="/login?next=reader">SIGN IN TO CONTINUE</a>`
+                : `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>We could not load this section. Reconnect and try again.</p><button id="retry-section">RETRY SECTION</button>`;
+            }
             document.getElementById("retry-section")?.addEventListener("click", () => void show(current));
           }
         };
@@ -763,6 +768,7 @@
           if (!reader.ok) {
             const body = await reader.json().catch(() => ({}));
             if (body && body.code === "expired") return fail(body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
+            if (reader.status === 401) return fail("Your reading session ended because this account was signed in on another device. Sign in again to transfer the edition here.", false, true);
             return fail(body.error || "We could not load this protected edition.", reader.status === 403 || reader.status === 404);
           }
           const edition = await reader.json();
@@ -773,6 +779,7 @@
           const loadSection = async (sectionId) => {
             const response = await apiFetch(`/api/reader?session_id=${encodeURIComponent(sessionId)}&section_id=${encodeURIComponent(sectionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
             const body = await response.json().catch(() => ({}));
+            if ([401, 403].includes(response.status)) throw Object.assign(new Error("SESSION_MOVED"), { code: "session_moved" });
             if (!response.ok || !body.chapter) throw new Error(body.error || "Section unavailable");
             return body.chapter;
           };
