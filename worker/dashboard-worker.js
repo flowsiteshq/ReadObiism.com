@@ -2341,8 +2341,8 @@ async function claimReader(request, env) {
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at,metadata_json) VALUES (?,?,?,?)",
     ).bind(sessionId, registered.deviceHash, new Date().toISOString(), metadataJson).run();
     await env.OBI_DB.prepare(
-      "UPDATE reader_devices SET metadata_json=? WHERE checkout_session_id=?",
-    ).bind(metadataJson, sessionId).run();
+      "UPDATE reader_devices SET device_hash=?,claimed_at=?,metadata_json=? WHERE checkout_session_id=?",
+    ).bind(registered.deviceHash, new Date().toISOString(), metadataJson, sessionId).run();
     await env.OBI_DB.prepare(
       "INSERT OR IGNORE INTO reader_activations (checkout_session_id,activated_at) VALUES (?,?)",
     ).bind(sessionId, new Date().toISOString()).run().catch(() => null);
