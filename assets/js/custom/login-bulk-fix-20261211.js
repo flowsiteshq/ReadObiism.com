@@ -148,6 +148,9 @@
       }
       if (body.token) localStorage.setItem("obi-ism.session-token", body.token);
       else localStorage.removeItem("obi-ism.session-token");
+      if (mode === "login" && body.sessionId && payload.device_token) {
+        localStorage.setItem(`obi-ism.reader-device.${body.sessionId}`, payload.device_token);
+      }
       const next = params.get("next");
       if (next === "reader" && !body.access) {
         let pendingReader = "";
