@@ -62,3 +62,30 @@ test('account owners move one active device and retain synced reader state', asy
   assert.equal(body.devices.filter((device) => device.status === 'active').length, 1);
   assert.equal(body.devices.filter((device) => device.status === 'revoked').length, 1);
 });
+
+test('a second-device login asks before moving the active reader session', async () => {
+  const db = database();
+  const env = { OBI_DB: db };
+  const sessionId = await seed(db);
+  const registration = await worker.fetch(jsonRequest('https://readobiism.com/api/account/register', 'POST', { email: 'owner@example.test', password: 'password-123' }, { Origin: 'https://readobiism.com' }), env);
+  const firstCookie = registration.headers.get('set-cookie').split(';')[0];
+  const firstToken = 'f'.repeat(48);
+  const secondToken = 'g'.repeat(48);
+  const claimed = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: firstToken }, { Cookie: firstCookie }), env);
+  assert.equal(claimed.status, 200, await claimed.clone().text());
+
+  const login = await worker.fetch(jsonRequest('https://readobiism.com/api/account/login', 'POST', { email: 'owner@example.test', password: 'password-123', device_token: secondToken }, { Origin: 'https://readobiism.com' }), env);
+  assert.equal(login.status, 200, await login.clone().text());
+  const loginBody = await login.json();
+  assert.equal(loginBody.deviceTransferRequired, true);
+  const secondCookie = login.headers.get('set-cookie').split(';')[0];
+
+  const moved = await worker.fetch(jsonRequest('https://readobiism.com/api/account/devices', 'POST', { action: 'transfer', device_token: secondToken }, { Cookie: secondCookie, Origin: 'https://readobiism.com', 'x-obi-device-token': secondToken }), env);
+  assert.equal(moved.status, 200, await moved.clone().text());
+  assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices WHERE checkout_session_id=?').get(sessionId).device_hash.length, 64);
+
+  const oldReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: firstCookie, 'x-obi-device-token': firstToken } }), env);
+  assert.equal(oldReader.status, 401);
+  const newReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: secondCookie, 'x-obi-device-token': secondToken } }), env);
+  assert.equal(newReader.status, 200, await newReader.clone().text());
+});

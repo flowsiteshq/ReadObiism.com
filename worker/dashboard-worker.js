@@ -721,6 +721,33 @@ async function accountFromRequest(request, env) {
   return row || null;
 }
 
+// Login is deliberately separate from a device move.  This lets the account
+// owner decide whether a new browser should take over the single reader slot.
+async function accountDeviceTransferNotice(env, account, deviceToken = "") {
+  await ensureAccountDeviceSchema(env.OBI_DB);
+  const active = await env.OBI_DB.prepare(
+    "SELECT platform,operating_system,browser,pwa,last_active_at FROM account_devices WHERE account_id=? AND status='active' ORDER BY last_active_at DESC LIMIT 1",
+  ).bind(account.id).first();
+  if (!active) return {};
+  if (validDeviceToken(deviceToken)) {
+    const hash = await hashDeviceToken(deviceToken);
+    const current = await env.OBI_DB.prepare(
+      "SELECT 1 AS current FROM account_devices WHERE account_id=? AND status='active' AND device_hash=? LIMIT 1",
+    ).bind(account.id, hash).first();
+    if (current) return {};
+  }
+  return {
+    deviceTransferRequired: true,
+    activeDevice: {
+      platform: active.platform,
+      operatingSystem: active.operating_system,
+      browser: active.browser,
+      pwa: Number(active.pwa) === 1,
+      lastActiveAt: active.last_active_at,
+    },
+  };
+}
+
 function authCookie(token) {
   return `obiism_session=${encodeURIComponent(token)}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`;
 }
@@ -923,6 +950,7 @@ async function loginAccount(request, env) {
       account: { email: account.email },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
+      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
       ...(usesBearerAuth(request) ? { token } : {}),
     },
     request,
@@ -1214,6 +1242,7 @@ async function googleLogin(request, env) {
       account: { email, email_verified: true },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
+      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
       provider: "google",
       ...(usesBearerAuth(request) ? { token } : {}),
     },
@@ -1351,6 +1380,7 @@ async function loginPhoneAccount(request, env) {
       },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
+      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
       ...(usesBearerAuth(request) ? { token } : {}),
     },
     request,
@@ -1388,6 +1418,45 @@ async function accountAccess(request, env) {
   );
 }
 
+async function transferAccountDevice(request, env, account, body) {
+  const deviceToken = typeof body.device_token === "string" ? body.device_token : "";
+  if (!validDeviceToken(deviceToken))
+    return reply({ error: "A secure reader device is required." }, request, { status: 400 });
+  const deviceHash = await hashDeviceToken(deviceToken);
+  const metadata = await requestDeviceMetadata(request);
+  const registered = await registerReaderDevice(env, request, account, deviceToken);
+  const metadataJson = JSON.stringify(registered.metadata || metadata);
+
+  // Keep every account-owned edition pointed at the new active reader. This
+  // also closes the legacy reader_devices path used by narration and older
+  // clients, so the previous browser cannot keep reading after the move.
+  const owned = await env.OBI_DB.prepare(
+    `SELECT p.checkout_session_id FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
+     WHERE p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?)
+       AND ((g.checkout_session_id IS NULL AND lower(p.purchaser_email)=lower(?))
+         OR (g.status='redeemed' AND lower(g.recipient_email)=lower(?)))`,
+  ).bind(new Date().toISOString(), account.email, account.email).all();
+  const statements = [];
+  for (const row of owned.results || []) {
+    statements.push(env.OBI_DB.prepare(
+      "UPDATE reader_devices SET device_hash=?,claimed_at=?,metadata_json=? WHERE checkout_session_id=?",
+    ).bind(deviceHash, new Date().toISOString(), metadataJson, row.checkout_session_id));
+  }
+  const currentToken = bearerToken(request) || cookieValue(request, "obiism_session");
+  if (currentToken) {
+    statements.push(env.OBI_DB.prepare(
+      "DELETE FROM obi_account_sessions WHERE account_id=? AND token_hash<>?",
+    ).bind(account.id, await hashDeviceToken(currentToken)));
+  }
+  if (statements.length) await env.OBI_DB.batch(statements);
+  return reply({
+    access: true,
+    transferred: true,
+    sessionId: (await accountPurchase(env, account.email))?.checkout_session_id || null,
+    deviceId: registered.device?.id || null,
+  }, request);
+}
+
 async function accountDevices(request, env) {
   const account = await accountFromRequest(request, env);
   if (!account) return reply({ error: "Sign in to manage your devices." }, request, { status: 401 });
@@ -1399,6 +1468,7 @@ async function accountDevices(request, env) {
   }
   if (request.method !== "POST") return reply({ error: "Method not allowed." }, request, { status: 405 });
   const body = await request.json().catch(() => ({}));
+  if (body.action === "transfer") return transferAccountDevice(request, env, account, body);
   const deviceId = typeof body.device_id === "string" ? body.device_id.trim().slice(0, 80) : "";
   if (!/^dev_[a-f0-9]{36}$/.test(deviceId)) return reply({ error: "Choose a valid device." }, request, { status: 400 });
   const removed = await revokeAccountDevice(env.OBI_DB, account.id, deviceId);

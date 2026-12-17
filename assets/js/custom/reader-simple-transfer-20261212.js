@@ -91,6 +91,7 @@
       const transferOrder = params.get("transfer_order"), transferCancelled = params.get("transfer_cancelled") === "1";
       const validTransferOrder = value => /^tpay_[a-f0-9]{32}$/.test(value || "");
       let currentDeviceToken = "";
+      let authorizationMonitor = null;
       let activeLicense = {};
       const readerState = new Map();
       const validSession = (value) => typeof value === "string" && /^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(value);
@@ -118,6 +119,7 @@
       };
       const ARROW = '<svg class="arrow-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5l7 7-7 7"></path></svg>';
       const fail = (message, retry = false, signIn = false, expired = false) => {
+        if (authorizationMonitor && typeof clearInterval === "function") { clearInterval(authorizationMonitor); authorizationMonitor = null; }
         app.className = "access-state";
         const heading = expired ? 'Access <span style="color:#d5ac47">expired</span>' : 'Access <span style="color:#d5ac47">required</span>';
         const action = expired
@@ -775,6 +777,20 @@
             return body.chapter;
           };
           render(edition, loadSection);
+          // A device move can happen while this tab is already open. Check the
+          // server-side reader authorization periodically so a revoked tab
+          // cannot keep reading indefinitely from its in-memory edition.
+          if (typeof setInterval === "function") {
+            authorizationMonitor = setInterval(async () => {
+              try {
+                const response = await apiFetch(`/api/reader/state?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
+                if (!response.ok && [401, 403].includes(response.status)) {
+                  try { localStorage.removeItem(tokenKey); } catch {}
+                  fail("This edition was moved to another device. Sign in again if you want to move it back here.", false, true);
+                }
+              } catch { /* A transient network failure should not sign the reader out. */ }
+            }, 30000);
+          }
         } catch { fail("A secure connection is required to open the reader.", true); }
       }
       start();
