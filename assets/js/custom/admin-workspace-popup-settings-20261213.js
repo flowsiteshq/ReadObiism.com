@@ -10,7 +10,7 @@
     bulk: ['Bulk orders', 'Manage editions for groups and organisations.'],
     devices: ['Devices', 'Review device activations linked to purchases.'],
     content: ['Book content', 'Browse the published section catalogue.'],
-    transfers: ['Device transfers', 'Review recorded reader device transfers.'],
+    transfers: ['Access history', 'Review account access, device changes and purchase mismatches.'],
     features: ['Features', 'Turn public product features on or off.'],
     payments: ['Payment settings', 'Manage your local payment configuration.'],
   };
@@ -21,7 +21,7 @@
     gifts: { headers: ['Buyer', 'Recipient', 'Code ending', 'Purchase reference', 'Status', 'Created', 'Redeemed'], fields: ['buyer_email', 'recipient_email', 'code_last4', 'checkout_session_id', 'status', 'created_at', 'redeemed_at'], description: 'Search buyer email, recipient email or purchase reference. Full gift codes are hidden.' },
     devices: { headers: ['User', 'Platform', 'Browser', 'PWA', 'Last active', 'Device count', 'Status'], fields: ['purchaser_email', 'platform', 'browser', 'pwa', 'last_active_at', 'device_count', 'binding_status'], description: 'Account-owned devices and their last activity. Devices are registered server-side and can be removed by the reader.' },
     content: { headers: ['Position', 'Section ID', 'Label', 'Title', 'Type'], fields: ['position', 'section_id', 'label', 'title', 'kind'], description: 'Search section titles or IDs. Reader text is not displayed.' },
-    transfers: { headers: ['Reader email', 'Purchase reference', 'Device', 'Transferred'], fields: ['email', 'checkout_session_id', 'metadata', 'created_at'], description: 'Search reader email or purchase reference. Device metadata is recorded for each transfer.' },
+    transfers: { headers: ['Reader email', 'Purchase reference', 'Access event', 'Recorded'], fields: ['email', 'checkout_session_id', 'metadata', 'created_at'], description: 'Search reader email or purchase reference. Device metadata is recorded for each transfer.' },
   };
   const mobile = matchMedia('(max-width: 800px)');
   const menu = document.querySelector('.menu-button');

@@ -8,9 +8,7 @@
   };
   const deviceToken = () => {
     const key = "obi-ism.account-device";
-    let value = localStorage.getItem(key);
-    if (!value) { value = token(); localStorage.setItem(key, value); }
-    return value;
+    try { let value = localStorage.getItem(key); if (!value) { value = token(); localStorage.setItem(key, value); } return value; } catch { return token(); }
   };
   const api = (path, options = {}) => window.OBI_API.fetch(path, {
     ...options,
@@ -23,7 +21,7 @@
     list.innerHTML = devices.map((device) => {
       const label = device.nickname || [device.browser, device.operating_system].filter(Boolean).join(" · ") || device.platform || "Reader device";
       const type = device.pwa ? "PWA" : device.platform === "Android" || device.platform === "iOS" ? "Mobile browser" : "Browser";
-      return `<article class="device-item"><div class="device-main"><div class="device-icon" aria-hidden="true">▣</div><div><p class="device-name">${escape(label)} ${device.current ? '<span class="current">CURRENT DEVICE</span>' : ""}</p><p class="device-meta">${escape(type)} · ${escape(device.browser || "Browser")} · ${escape(device.operating_system || "Unknown platform")}</p><p class="device-seen">${device.current ? "Active now" : `Last active ${escape(date(device.last_active_at))}`}</p></div></div>${device.current ? "" : `<button class="remove" type="button" data-device="${escape(device.id)}">REMOVE</button>`}</article>`;
+      return `<article class="device-item"><div class="device-main"><div class="device-icon" aria-hidden="true">▣</div><div><p class="device-name">${escape(label)} ${device.current ? '<span class="current">CURRENT DEVICE</span>' : ""}</p><p class="device-meta">${escape(type)} · ${escape(device.browser || "Browser")} · ${escape(device.operating_system || "Unknown platform")}</p><p class="device-seen">${device.current ? "Active now" : `Last active ${escape(date(device.last_active_at))}`}</p></div></div>${device.status !== "active" ? "" : `<button class="remove" type="button" data-device="${escape(device.id)}">REMOVE</button>`}</article>`;
     }).join("");
     list.querySelectorAll("[data-device]").forEach((button) => button.addEventListener("click", async () => {
       if (!confirm("Remove this device from your account?")) return;

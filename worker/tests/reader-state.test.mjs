@@ -82,7 +82,7 @@ test('reader bookmarks, notes and progress are private to the active device', as
   assert.equal(readBody.last.section_id, 'chapter-one');
 
   const wrongDevice = await worker.fetch(post({ session_id: sessionId, device_token: 'h'.repeat(48), section_id: 'chapter-one', progress: 0.5 }), env);
-  assert.equal(wrongDevice.status, 403);
+  assert.equal(wrongDevice.status, 401);
 
   const invalidSection = await worker.fetch(post({ session_id: sessionId, device_token: deviceToken, section_id: 'missing', progress: 0.5 }), env);
   assert.equal(invalidSection.status, 404);

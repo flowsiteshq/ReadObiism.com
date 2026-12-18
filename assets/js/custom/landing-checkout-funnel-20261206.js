@@ -248,7 +248,7 @@
     const duration = document.getElementById('edition-access-duration');
     if (duration && Number.isInteger(data?.accessDays) && data.accessDays > 0) duration.textContent = 'Edition access: ' + data.accessDays + ' days from purchase.';
     const transferSummary = document.getElementById("transfer-policy-summary");
-    if (transferSummary && Number.isInteger(data?.transferFreeDays) && data.transferFreeDays >= 0) transferSummary.textContent = data.transferFreeDays === 0 ? "Device or browser transfer fees apply." : "Device or browser transfers are FREE within " + (data.transferFreeDays * 24) + " Hours after purchase. Thereafter, transfer fees apply.";
+    if (transferSummary) transferSummary.textContent = "Sign in on any device. No transfer fees.";
     for (const code of ["NGN", "USD"]) {
       if (code === "NGN" && paystackQuote) continue;
       const original = data?.[code] || {};
@@ -278,7 +278,7 @@
   const applyFeatures = (data) => {
     featureFlags = data?.features || data || {};
     const availability = document.getElementById("transfer-availability");
-    if (availability) availability.textContent = featureFlags.device_transfer === true ? "" : "Transfers are currently unavailable.";
+    if (availability) availability.textContent = "";
     const single = featureFlags.single_purchase !== false;
     const gift = featureFlags.gift_purchase !== false;
     const annualSubscription = featureFlags.annual_subscription === true;

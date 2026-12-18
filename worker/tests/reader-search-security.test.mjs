@@ -67,7 +67,7 @@ test('search returns matching content for the licensed device', async () => {
 test('search rejects another device before indexing protected content', async () => {
  const db=database(),env={OBI_DB:db};const {sessionId}=await seed(env);
  const response=await worker.fetch(request(sessionId,'h'.repeat(48)),env);
- assert.equal(response.status,403);assert.equal(db.raw.prepare('SELECT COUNT(*) n FROM search_index').get().n,0);
+ assert.equal(response.status,401);assert.equal(db.raw.prepare('SELECT COUNT(*) n FROM search_index').get().n,0);
 });
 test('search rejects missing purchase and expired access', async () => {
  const db=database(),env={OBI_DB:db};const {sessionId,deviceToken}=await seed(env);

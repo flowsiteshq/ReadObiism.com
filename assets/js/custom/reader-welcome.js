@@ -28,10 +28,24 @@
       const current = document.querySelector(".chapter-label")?.textContent?.trim();
       const banner = document.createElement("aside");
       banner.className = "reader-welcome";
-      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is active on this device. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><a href="/devices.html">VIEW DEVICE HISTORY</a></div>`;
+      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is active on this device. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><button type="button" data-assistant>READING ASSISTANT</button><a href="/devices.html">MY DEVICES</a></div>`;
       const shell = document.querySelector(".reader-shell");
       shell.prepend(banner);
       banner.querySelector("[data-continue]")?.addEventListener("click", () => banner.remove());
+      banner.querySelector("[data-assistant]")?.addEventListener("click", () => {
+        if (banner.querySelector(".welcome-assistant")) { banner.querySelector(".welcome-assistant").remove(); return; }
+        const panel = document.createElement("section");
+        panel.className = "welcome-assistant";
+        panel.setAttribute("aria-label","Reading assistant");
+        panel.innerHTML = '<p>How can I help you with your edition?</p><div class="reader-welcome-actions"><button type="button" data-action="resume">Resume reading</button><button type="button" data-action="chapters">Bookmarks &amp; notes</button><button type="button" data-action="search">Search book</button><a href="/devices.html">Manage devices</a></div>';
+        banner.append(panel);
+        panel.addEventListener("click", event => {
+          const action=event.target.closest("[data-action]")?.dataset.action;
+          if (action === "resume") banner.remove();
+          if (action === "chapters") document.getElementById("chapter-toggle")?.click();
+          if (action === "search") document.getElementById("search-open")?.click();
+        });
+      });
     } catch { /* The reader remains fully usable if the welcome request fails. */ }
   };
   const observer = new MutationObserver(() => { if (document.querySelector(".reader-shell")) { observer.disconnect(); setTimeout(show, 500); } });

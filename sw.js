@@ -1,6 +1,6 @@
 // OBI-ISM service worker: cache only safe public static assets.
 // Never cache /api/*, licensed reader content, authenticated pages, or book data.
-const CACHE = 'obi-ism-static-v1';
+const CACHE = 'obi-ism-static-v2';
 const STATIC_ASSETS = [
   '/manifest.webmanifest',
   '/icon-192.png',

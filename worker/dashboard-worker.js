@@ -721,32 +721,9 @@ async function accountFromRequest(request, env) {
   return row || null;
 }
 
-// Login is deliberately separate from a device move.  This lets the account
-// owner decide whether a new browser should take over the single reader slot.
-async function accountDeviceTransferNotice(env, account, deviceToken = "") {
-  await ensureAccountDeviceSchema(env.OBI_DB);
-  const active = await env.OBI_DB.prepare(
-    "SELECT platform,operating_system,browser,pwa,last_active_at FROM account_devices WHERE account_id=? AND status='active' ORDER BY last_active_at DESC LIMIT 1",
-  ).bind(account.id).first();
-  if (!active) return {};
-  if (validDeviceToken(deviceToken)) {
-    const hash = await hashDeviceToken(deviceToken);
-    const current = await env.OBI_DB.prepare(
-      "SELECT 1 AS current FROM account_devices WHERE account_id=? AND status='active' AND device_hash=? LIMIT 1",
-    ).bind(account.id, hash).first();
-    if (current) return {};
-  }
-  return {
-    deviceTransferRequired: true,
-    activeDevice: {
-      platform: active.platform,
-      operatingSystem: active.operating_system,
-      browser: active.browser,
-      pwa: Number(active.pwa) === 1,
-      lastActiveAt: active.last_active_at,
-    },
-  };
-}
+// Login never requires a device transfer. Device registration occurs when
+// an authenticated reader opens an edition.
+async function accountDeviceTransferNotice() { return { deviceTransferRequired: false }; }
 
 function authCookie(token) {
   return `obiism_session=${encodeURIComponent(token)}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`;
@@ -1422,36 +1399,10 @@ async function transferAccountDevice(request, env, account, body) {
   const deviceToken = typeof body.device_token === "string" ? body.device_token : "";
   if (!validDeviceToken(deviceToken))
     return reply({ error: "A secure reader device is required." }, request, { status: 400 });
-  const deviceHash = await hashDeviceToken(deviceToken);
-  const metadata = await requestDeviceMetadata(request);
   const registered = await registerReaderDevice(env, request, account, deviceToken);
-  const metadataJson = JSON.stringify(registered.metadata || metadata);
-
-  // Keep every account-owned edition pointed at the new active reader. This
-  // also closes the legacy reader_devices path used by narration and older
-  // clients, so the previous browser cannot keep reading after the move.
-  const owned = await env.OBI_DB.prepare(
-    `SELECT p.checkout_session_id FROM purchases p LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
-     WHERE p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?)
-       AND ((g.checkout_session_id IS NULL AND lower(p.purchaser_email)=lower(?))
-         OR (g.status='redeemed' AND lower(g.recipient_email)=lower(?)))`,
-  ).bind(new Date().toISOString(), account.email, account.email).all();
-  const statements = [];
-  for (const row of owned.results || []) {
-    statements.push(env.OBI_DB.prepare(
-      "UPDATE reader_devices SET device_hash=?,claimed_at=?,metadata_json=? WHERE checkout_session_id=?",
-    ).bind(deviceHash, new Date().toISOString(), metadataJson, row.checkout_session_id));
-  }
-  const currentToken = bearerToken(request) || cookieValue(request, "obiism_session");
-  if (currentToken) {
-    statements.push(env.OBI_DB.prepare(
-      "DELETE FROM obi_account_sessions WHERE account_id=? AND token_hash<>?",
-    ).bind(account.id, await hashDeviceToken(currentToken)));
-  }
-  if (statements.length) await env.OBI_DB.batch(statements);
   return reply({
     access: true,
-    transferred: true,
+    transferred: false,
     sessionId: (await accountPurchase(env, account.email))?.checkout_session_id || null,
     deviceId: registered.device?.id || null,
   }, request);
@@ -2272,6 +2223,12 @@ async function webhook(request, env) {
   }
 }
 
+async function logReaderAccess(env, accountId, sessionId, event) {
+  if (!accountId) return;
+  await env.OBI_DB.prepare("INSERT INTO device_transfer_audit (id,account_id,checkout_session_id,metadata_json,created_at) VALUES (?,?,?,?,?)")
+    .bind("access_"+await randomToken(18),accountId,sessionId,JSON.stringify({event}),new Date().toISOString()).run().catch(()=>null);
+}
+
 async function claimReader(request, env) {
   const { session_id: sessionId, device_token: deviceToken } = await request
     .json()
@@ -2346,7 +2303,12 @@ async function claimReader(request, env) {
     await env.OBI_DB.prepare(
       "INSERT OR IGNORE INTO reader_activations (checkout_session_id,activated_at) VALUES (?,?)",
     ).bind(sessionId, new Date().toISOString()).run().catch(() => null);
+    await logReaderAccess(env,owner.account.id,sessionId,"account_access_granted");
     return reply({ access: true, deviceBound: false, accountAccess: true, deviceId: registered.device?.id || null }, request);
+  }
+  if (owner.account || await sessionHasAccount(env, sessionId)) {
+    await logReaderAccess(env,owner.account?.id,sessionId,"account_mismatch");
+    return reply({ error: "Sign in to the account that owns this edition." }, request, { status: 401 });
   }
   const deviceHash = await hashDeviceToken(deviceToken);
   const metadataJson = JSON.stringify(await requestDeviceMetadata(request));
@@ -2696,6 +2658,13 @@ async function transferOwner(env, sessionId, email) {
     .first();
 }
 
+async function sessionHasAccount(env, sessionId) {
+  return env.OBI_DB.prepare(`SELECT 1 AS owned FROM purchases p
+    LEFT JOIN gift_orders g ON g.checkout_session_id=p.checkout_session_id
+    JOIN obi_accounts a ON lower(a.email)=lower(CASE WHEN g.status='redeemed' THEN g.recipient_email ELSE p.purchaser_email END)
+    WHERE p.checkout_session_id=? LIMIT 1`).bind(sessionId).first();
+}
+
 async function accountOwnsSession(env, request, sessionId) {
   const account = await accountFromRequest(request, env);
   if (!account) return { account: null, purchase: null };
@@ -2711,6 +2680,11 @@ async function registerReaderDevice(env, request, account, deviceToken, nickname
     metadata,
     nickname,
   });
+  const token = bearerToken(request) || cookieValue(request, "obiism_session");
+  if (device && token) {
+    await env.OBI_DB.prepare("INSERT OR IGNORE INTO account_device_sessions(account_id,device_id,token_hash) VALUES (?,?,?)")
+      .bind(account.id, device.id, await hashDeviceToken(token)).run();
+  }
   return { deviceHash, device, metadata };
 }
 
@@ -2730,6 +2704,8 @@ async function authorizeReaderDevice(request, env, sessionId, deviceToken) {
     if (!active) return null;
     return { deviceHash, device: active, metadata, account: owned.account, accountOwned: true };
   }
+  // A legacy device token cannot bypass the owning account's authentication.
+  if (owned.account || await sessionHasAccount(env, sessionId)) return null;
   const deviceHash = await hashDeviceToken(deviceToken);
   const bound = await env.OBI_DB.prepare(
     "SELECT device_hash,metadata_json FROM reader_devices WHERE checkout_session_id=?",
@@ -2763,8 +2739,6 @@ async function directDeviceTransfer(request, env) {
   if (!transferOriginAllowed(request) || (!origin && !bearerToken(request)) ||
       !(request.headers.get('content-type') || '').toLowerCase().startsWith('application/json'))
     return reply({ error: 'Request origin is not allowed.' }, request, { status: 403 });
-  if (!(await isFeatureEnabled(env, 'device_transfer')))
-    return reply({ error: 'Device transfers are temporarily unavailable.' }, request, { status: 503 });
   const account = await accountFromRequest(request, env);
   if (!account) return reply({ error: 'Please sign in before moving your edition.' }, request, { status: 401 });
   const body = await request.json().catch(() => ({}));
@@ -2774,37 +2748,6 @@ async function directDeviceTransfer(request, env) {
   if (!purchase) return reply({ error: 'No active edition was found for this account.' }, request, { status: 403 });
   const registered = await registerReaderDevice(env, request, account, body.device_token);
   return reply({ access: true, accountAccess: true, deviceId: registered.device?.id || null, message: 'Your edition is ready to open on this device.' }, request);
-  const purchasedAt = Date.parse(purchase.granted_at);
-  if (!Number.isFinite(purchasedAt)) return reply({ error: 'The purchase date could not be verified. Please contact support.' }, request, { status: 409 });
-  const device = await env.OBI_DB.prepare('SELECT device_hash FROM reader_devices WHERE checkout_session_id=?').bind(body.session_id).first();
-  const targetHash = await hashDeviceToken(body.device_token);
-  if (!device || ['UNBOUND','UNBOUND_ACCOUNT'].includes(device.device_hash) || same(device.device_hash, targetHash))
-    return reply({ access: true, message: 'Your edition is ready to open.' }, request);
-  const freeDays = await getTransferFreeDays(env);
-  const paymentRequired = Date.now() >= purchasedAt + freeDays * 86400000;
-  if (body.action === 'quote') {
-    return reply({ paymentRequired, prices: paymentRequired ? await transferQuote(env) : null,
-      receiptEmail: /@phone\.obiism\.local$/i.test(account.email) ? '' : account.email }, request);
-  }
-  const limited = await enforceLimit(request, env, 'transfer', 'transfer-auth', account.id);
-  if (limited) return limited;
-  const challenge = { id: `transfer_${await randomToken(24)}`, account_id: account.id,
-    checkout_session_id: body.session_id, old_device_hash: device.device_hash, new_device_hash: targetHash };
-  if (!paymentRequired) return applyFreeDeviceTransfer(request, env, account, challenge);
-  if (!body.currency) return reply({ error: 'The transfer terms changed. Please review the amount before continuing.', code: 'transfer_policy_changed' }, request, { status: 409 });
-  // The payment table links to a challenge. This consumed internal record is
-  // not an email code and cannot be used with the legacy confirmation route.
-  const now = new Date();
-  await env.OBI_DB.prepare('INSERT INTO device_transfer_challenges (id,account_id,checkout_session_id,old_device_hash,new_device_hash,code_hash,created_at,expires_at,consumed_at) VALUES (?,?,?,?,?,?,?,?,?)')
-    .bind(challenge.id, account.id, body.session_id, challenge.old_device_hash, targetHash,
-      await hashDeviceToken(challenge.id + ':' + await randomToken(32)), now.toISOString(),
-      new Date(now.getTime() + 600000).toISOString(), now.toISOString()).run();
-  const requestUrl = new URL(request.url);
-  const local = requestUrl.protocol === 'http:' && ['127.0.0.1','localhost'].includes(requestUrl.hostname);
-  const key = String(body.currency || '').toUpperCase() === 'NGN' ? env.PAYSTACK_SECRET_KEY : env.OBI_STRIPE_SECRET_KEY;
-  const paymentOrigin = local && key?.startsWith('sk_test_') ? 'http://127.0.0.1:5514' : publicOrigin(env);
-  const payment = await startTransferPayment(env, request, account, challenge, body, paymentOrigin);
-  return reply(payment.body, request, { status: payment.status });
 }
 
 async function startDeviceTransfer(request, env) {
@@ -3294,8 +3237,8 @@ async function narration(request, env) {
     return reply({error:"Invalid narration request"},request,{status:400});
   const purchase = await activePurchase(env,sessionId);
   if (purchase?.product_sku !== READ_ALONG_SKU) return reply({error:"Active Read Along membership required"},request,{status:403});
-  const bound = await env.OBI_DB.prepare("SELECT device_hash FROM reader_devices WHERE checkout_session_id=?").bind(sessionId).first();
-  if (!bound || !same(bound.device_hash,await hashDeviceToken(deviceToken))) return reply({error:"Reader is not authorized on this device"},request,{status:403});
+  const authorization = await authorizeReaderDevice(request,env,sessionId,deviceToken);
+  if (!authorization) return reply({error:"Reader is not authorized on this device"},request,{status:403});
   const section = await env.OBI_DB.prepare("SELECT paragraphs_json FROM book_sections WHERE section_id=?").bind(sectionId).first();
   const text = section ? JSON.parse(section.paragraphs_json)[index] : "";
   if (typeof text !== "string" || !text.trim() || text.length > 8000) return reply({error:"Paragraph unavailable"},request,{status:404});
@@ -3391,8 +3334,8 @@ async function readerState(request, env) {
   const now = new Date().toISOString();
   if (existing && accountOwned) {
     await env.OBI_DB.prepare(
-      "UPDATE reader_state SET device_hash=?,bookmark=?,note=?,progress=?,updated_at=? WHERE rowid=?",
-    ).bind(deviceHash, bookmark, note, progress, now, existing.rowid).run();
+      "UPDATE reader_state SET bookmark=?,note=?,progress=?,updated_at=? WHERE rowid=?",
+    ).bind(bookmark, note, progress, now, existing.rowid).run();
   } else {
     await env.OBI_DB.prepare(
       `INSERT INTO reader_state (checkout_session_id,device_hash,section_id,bookmark,note,progress,updated_at)
@@ -3872,20 +3815,20 @@ async function handleRequest(request, env) {
   if (path === "/api/gift/redeem" && request.method === "POST") return redeemGift(request, env);
   if (path === "/api/reader/claim" && request.method === "POST") return claimReader(request, env);
   if (path === "/api/reader/transfer/start" && request.method === "POST")
-    return startDeviceTransfer(request, env);
+    return directDeviceTransfer(new Request(request, {body: JSON.stringify({...await request.json().catch(()=>({})),action:"move"})}), env);
   if (path === "/api/reader/transfer/direct" && request.method === "POST")
     return directDeviceTransfer(request, env);
   if (path === "/api/reader/transfer/confirm" && request.method === "POST")
-    return confirmDeviceTransfer(request, env);
+    return reply({error:"Sign in and open your edition directly. Device transfers are free."}, request, {status:410});
   if (path === "/api/reader/transfer/payment/complete" && request.method === "POST")
-    return completeTransferPayment(request, env);
+    return reply({error:"Device transfers are free. Sign in and open your edition directly."}, request, {status:410});
   if (path === "/api/narration" && request.method === "POST") return narration(request, env);
   if(path==="/api/read-along/billing" && request.method==="POST"){
     const body=await request.json().catch(()=>({}));
     if(!validSessionId(body.session_id)||!validDeviceToken(body.device_token))return reply({error:"Reader access required"},request,{status:403});
     await ensure(env);
-    const row=await env.OBI_DB.prepare("SELECT r.customer_id,d.device_hash FROM read_along_subscriptions r JOIN reader_devices d ON d.checkout_session_id=r.checkout_session_id WHERE r.checkout_session_id=?").bind(body.session_id).first();
-    if(!row||!same(row.device_hash,await hashDeviceToken(body.device_token))||!/^cus_[A-Za-z0-9]+$/.test(row.customer_id))return reply({error:"Subscription management unavailable; contact support."},request,{status:403});
+    const row=await env.OBI_DB.prepare("SELECT r.customer_id FROM read_along_subscriptions r WHERE r.checkout_session_id=?").bind(body.session_id).first();
+    if(!row||!(await accountOwnsSession(env,request,body.session_id)).purchase||!/^cus_[A-Za-z0-9]+$/.test(row.customer_id))return reply({error:"Subscription management unavailable; contact support."},request,{status:403});
     const res=await fetch("https://api.stripe.com/v1/billing_portal/sessions",{method:"POST",headers:{authorization:"Bearer "+env.OBI_STRIPE_SECRET_KEY,"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({customer:row.customer_id,return_url:publicOrigin(env)+"/reader"})});
     const data=await res.json().catch(()=>({}));
     if(!res.ok||!String(data.url||"").startsWith("https://billing.stripe.com/"))return reply({error:"Billing portal unavailable. Please contact support."},request,{status:503});
