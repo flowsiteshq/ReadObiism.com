@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS account_devices (
   revoked_at TEXT,
   UNIQUE(account_id, device_hash)
 );
+CREATE TABLE IF NOT EXISTS account_reader_preferences (account_id TEXT PRIMARY KEY, font_scale REAL NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS account_device_sessions (
   account_id TEXT NOT NULL, device_id TEXT NOT NULL, token_hash TEXT NOT NULL,
   PRIMARY KEY(account_id, device_id, token_hash)

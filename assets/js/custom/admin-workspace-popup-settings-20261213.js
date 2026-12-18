@@ -526,6 +526,7 @@
     if (field === 'metadata') {
       try {
         const meta = JSON.parse(value || '{}');
+        if (meta.event) return meta.event.replaceAll("_"," ");
         return [meta.platform, meta.mobile ? 'Mobile' : 'Desktop', meta.country, meta.city].filter(Boolean).join(' · ') || '—';
       } catch { return '—'; }
     }

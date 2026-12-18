@@ -1408,6 +1408,20 @@ async function transferAccountDevice(request, env, account, body) {
   }, request);
 }
 
+async function accountReaderPreferences(request, env) {
+  const account = await accountFromRequest(request,env);
+  if (!account) return reply({error:"Sign in to save preferences."},request,{status:401});
+  if (request.method === "POST") {
+    if (!transferOriginAllowed(request)) return reply({error:"Request origin is not allowed."},request,{status:403});
+    const body=await request.json().catch(()=>({}));
+    const scale=Number(body.fontScale);
+    if (!Number.isFinite(scale)||scale<0.85||scale>1.5) return reply({error:"Choose a valid text size."},request,{status:400});
+    await env.OBI_DB.prepare("INSERT INTO account_reader_preferences(account_id,font_scale) VALUES(?,?) ON CONFLICT(account_id) DO UPDATE SET font_scale=excluded.font_scale").bind(account.id,scale).run();
+  }
+  const row=await env.OBI_DB.prepare("SELECT font_scale FROM account_reader_preferences WHERE account_id=?").bind(account.id).first();
+  return reply({fontScale:row?.font_scale??1},request);
+}
+
 async function accountDevices(request, env) {
   const account = await accountFromRequest(request, env);
   if (!account) return reply({ error: "Sign in to manage your devices." }, request, { status: 401 });
@@ -3740,6 +3754,7 @@ async function handleRequest(request, env) {
     return changeAccountPassword(request, env);
   if (path === "/api/account/access" && request.method === "GET")
     return accountAccess(request, env);
+  if (path === "/api/account/reader-preferences" && ["GET","POST"].includes(request.method)) return accountReaderPreferences(request,env);
   if (path === "/api/account/devices" && ['GET', 'POST'].includes(request.method))
     return accountDevices(request, env);
   if (path === "/api/account/newsletter" && ['GET', 'POST'].includes(request.method)) {

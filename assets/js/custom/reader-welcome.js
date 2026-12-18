@@ -25,12 +25,21 @@
       if (footer && !footer.querySelector('a[href="/devices.html"]')) {
         footer.insertAdjacentHTML('beforeend', ' <a href="/devices.html">Manage my devices</a>');
       }
+      const applyFontScale = scale => { document.documentElement.style.setProperty("--reader-font-scale", String(scale)); };
+      const style = document.createElement("style"); style.textContent = ".reading p { font-size: calc(1.125rem * var(--reader-font-scale, 1)); }"; document.head.append(style);
+      const prefs = await window.OBI_API.fetch("/api/account/reader-preferences").then(r=>r.ok?r.json():{}).catch(()=>({}));
+      applyFontScale(prefs.fontScale || 1);
       const current = document.querySelector(".chapter-label")?.textContent?.trim();
       const banner = document.createElement("aside");
       banner.className = "reader-welcome";
-      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is active on this device. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><button type="button" data-assistant>READING ASSISTANT</button><a href="/devices.html">MY DEVICES</a></div>`;
+      banner.innerHTML = `<div><p class="eyebrow">WELCOME BACK, ${escape(firstName(access)).toUpperCase()}</p><p class="copy">Your OBI-ISM edition is active on this device. ${current ? `You are reading ${escape(current)}.` : "Continue reading where you stopped."}</p></div><div class="reader-welcome-actions"><button type="button" data-continue>CONTINUE READING</button><button type="button" data-assistant>READING ASSISTANT</button><a href="/devices.html">MY DEVICES</a><label>Text size <select data-font-size><option value="0.85">Small</option><option value="1">Default</option><option value="1.2">Large</option><option value="1.5">Extra large</option></select></label></div>`;
       const shell = document.querySelector(".reader-shell");
       shell.prepend(banner);
+      const font= banner.querySelector("[data-font-size]"); font.value=String(prefs.fontScale || 1);
+      font.addEventListener("change",async()=>{
+        const value=Number(font.value); applyFontScale(value);
+        try { await window.OBI_API.fetch("/api/account/reader-preferences",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({fontScale:value})}); } catch {}
+      });
       banner.querySelector("[data-continue]")?.addEventListener("click", () => banner.remove());
       banner.querySelector("[data-assistant]")?.addEventListener("click", () => {
         if (banner.querySelector(".welcome-assistant")) { banner.querySelector(".welcome-assistant").remove(); return; }
