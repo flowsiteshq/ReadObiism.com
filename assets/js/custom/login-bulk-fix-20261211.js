@@ -34,9 +34,8 @@
     const key = /^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(sessionId || "")
       ? `obi-ism.reader-device.${sessionId}`
       : "obi-ism.login-device";
-    let token = localStorage.getItem(key);
-    if (!token) { token = newDeviceToken(); localStorage.setItem(key, token); }
-    return token;
+    try { const token = localStorage.getItem("obi-ism.account-device") || localStorage.getItem(key) || newDeviceToken();
+      localStorage.setItem("obi-ism.account-device",token); return token; } catch { return newDeviceToken(); }
   };
 
   const redirectAfterAuth = (body) => {
@@ -57,32 +56,6 @@
       : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
     if (checkoutLink) { checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition"; checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION â†’"; checkoutLink.hidden = false; }
     if (supportLink && mode === "login") supportLink.hidden = false;
-  };
-
-  const offerDeviceTransfer = async (body) => {
-    const active = body.activeDevice || {};
-    const label = [active.browser, active.operatingSystem || active.platform].filter(Boolean).join(" Â· ");
-    const choice = document.createElement("div");
-    choice.className = "device-transfer-choice";
-    choice.innerHTML = `<p class="device-transfer-eyebrow">ONE ACTIVE READER</p><h3>This account is reading on another device.</h3><p>${label ? `Currently active on ${label}. ` : ""}Move your edition here? The other device will be signed out. Your progress, notes and bookmarks stay with your account.</p><div class="device-transfer-actions"><button type="button" class="device-transfer-confirm">USE THIS DEVICE</button><button type="button" class="device-transfer-cancel">KEEP CURRENT DEVICE</button></div><p class="device-transfer-status" role="status" aria-live="polite"></p>`;
-    form.hidden = true;
-    document.querySelector(".tabs")?.setAttribute("hidden", "");
-    form.parentElement?.append(choice);
-    const status = choice.querySelector(".device-transfer-status");
-    const confirm = choice.querySelector(".device-transfer-confirm");
-    const cancel = choice.querySelector(".device-transfer-cancel");
-    cancel.addEventListener("click", () => { choice.remove(); form.hidden = false; document.querySelector(".tabs")?.removeAttribute("hidden"); message.textContent = "Your current device remains active."; });
-    confirm.addEventListener("click", async () => {
-      confirm.disabled = true; cancel.disabled = true; status.textContent = "Moving your editionâ€¦";
-      try {
-        const deviceToken = deviceTokenFor(body.sessionId);
-        const response = await apiFetch("/api/account/devices", { method: "POST", headers: { "content-type": "application/json", "x-obi-device-token": deviceToken }, body: JSON.stringify({ action: "transfer", device_token: deviceToken }) });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.error || "Could not move your edition.");
-        choice.remove(); form.hidden = false; document.querySelector(".tabs")?.removeAttribute("hidden");
-        redirectAfterAuth({ ...body, deviceTransferRequired: false });
-      } catch (error) { status.textContent = error.message || "Could not move your edition. Please try again."; confirm.disabled = false; cancel.disabled = false; }
-    });
   };
 
   const setMode = (next) => {
@@ -146,11 +119,11 @@
       if (!body.account || (!body.account.email && !body.account.phone)) {
         throw new Error("The sign-in service returned an invalid response. Please try again.");
       }
-      if (body.token) localStorage.setItem("obi-ism.session-token", body.token);
-      else localStorage.removeItem("obi-ism.session-token");
+      try { if (body.token) localStorage.setItem("obi-ism.session-token", body.token); else localStorage.removeItem("obi-ism.session-token"); } catch {}
       if (mode === "login" && body.sessionId && payload.device_token) {
-        localStorage.setItem(`obi-ism.reader-device.${body.sessionId}`, payload.device_token);
+        try { localStorage.setItem("obi-ism.account-device", payload.device_token); } catch {}
       }
+      if (body.verificationRequired) { location.assign("/verify-email"); return; }
       const next = params.get("next");
       if (next === "reader" && !body.access) {
         let pendingReader = "";
@@ -165,10 +138,6 @@
           if (supportLink) supportLink.hidden = false;
           return;
         }
-      }
-      if (mode === "login" && body.access && body.sessionId && body.deviceTransferRequired && !["checkout", "bulk", "bulk-redeem"].includes(next)) {
-        await offerDeviceTransfer(body);
-        return;
       }
       if (Object.prototype.hasOwnProperty.call(destinations, next)) {
         if (next === "checkout") {

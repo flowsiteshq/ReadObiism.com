@@ -103,7 +103,7 @@
         if (validSession(sessionId)) {
           sessionStorage.setItem(pendingKey, sessionId);
           pendingReturn = sessionId;
-          if (validTransferOrder(transferOrder)) localStorage.setItem("obi-ism.transfer-order." + sessionId, transferOrder);
+          
           params.delete("transfer_order"); params.delete("transfer_cancelled");
           params.delete("session_id"); params.delete("trxref"); params.delete("reference");
           const query = params.toString();
@@ -129,101 +129,10 @@
         const renew = document.getElementById("renew");
         const button = document.getElementById(retry ? "retry" : "return");
         if (renew) renew.addEventListener("click", () => location.assign("/#edition"));
-        if (button) button.addEventListener("click", () => retry ? start() : location.assign(signIn ? "/login" : "/"));
+        if (button) button.addEventListener("click", () => retry ? start() : location.assign(signIn ? "/login?next=reader" : "/"));
       };
       const escape = (value) => String(value).replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
-      const showPendingTransfer = (body) => {
-        app.className = "access-state transfer-access";
-        let checkout = null;
-        try { const url = new URL(body.checkoutUrl); const host = body.provider === "paystack" ? "checkout.paystack.com" : body.provider === "stripe" ? "checkout.stripe.com" : ""; if (url.protocol === "https:" && url.hostname === host) checkout = url.href; } catch { /* No safe checkout to resume. */ }
-        app.innerHTML = `<div class="transfer-card"><a class="transfer-brand" href="/" aria-label="OBI-ISM home">OBI<span>–ISM</span></a><p class="transfer-eyebrow">YOUR PROTECTED EDITION</p><h1>Finish your <em>transfer.</em></h1><p class="transfer-intro">Your payment has not been confirmed yet. Continue the checkout you started, or check again if you have already paid.</p><div class="transfer-policy"><strong>Your previous device still has access.</strong><p>Your edition will move here after your payment is confirmed.</p></div><button class="transfer-primary" id="continue-transfer-payment" type="button" style="display:none">CONTINUE TO PAYMENT <span aria-hidden="true">${ARROW}</span></button><button class="transfer-primary transfer-recovery-check" id="check-transfer-payment" type="button">I HAVE PAID — CHECK AGAIN <span aria-hidden="true">${ARROW}</span></button><p id="transfer-recovery-help" class="transfer-help" hidden>Checkout cannot be reopened automatically. Please contact support before trying to pay again.</p><a class="transfer-back" href="mailto:admin@readobiism.com?subject=OBI-ISM%20transfer%20support">Contact support</a></div>`;
-        const button = document.getElementById("continue-transfer-payment");
-        if (checkout) { button.style.display = "flex"; button.addEventListener("click", () => location.assign(checkout)); }
-        else document.getElementById("transfer-recovery-help").hidden = false;
-        document.getElementById("check-transfer-payment").addEventListener("click", () => start());
-      };
-      const offerTransfer = async (deviceToken) => {
-        app.className = "access-state transfer-access";
-        app.innerHTML = `<div class="transfer-card"><a class="transfer-brand" href="/" aria-label="OBI-ISM home">OBI<span>–ISM</span></a><p class="transfer-eyebrow">YOUR OBI-ISM ACCOUNT</p><h1>Sign in to <em>continue.</em></h1><p class="transfer-intro">Your edition allows one active device at a time. Sign in here to move access to this device.</p><div class="transfer-policy"><strong>Your previous device will be signed out.</strong><p>Your account keeps your reading progress, bookmarks and notes when you move to a new device.</p></div><a class="transfer-primary" href="/login?next=reader">SIGN IN TO CONTINUE <span aria-hidden="true">${ARROW}</span></a><a class="transfer-back" href="mailto:admin@readobiism.com?subject=OBI-ISM%20account%20help">Need help? Contact support</a></div>`;
-        return;
-        // Kept below for compatibility with old transfer-return URLs. Account
-        // owners never enter this paid-transfer path anymore.
-        let transferEnabled = false;
-        try {
-          const flags = await apiFetch("/api/features", { cache: "no-store" });
-          if (flags.ok) transferEnabled = (await flags.json()).features?.device_transfer === true;
-        } catch { /* Fail closed if availability cannot be checked. */ }
-        if (!transferEnabled) {
-          app.innerHTML = `<div class="transfer-card"><a class="transfer-brand" href="/">OBI<span>–ISM</span></a><p class="transfer-eyebrow">YOUR PROTECTED EDITION</p><h1>Already active <em>elsewhere.</em></h1><p class="transfer-intro">This edition is active in another browser or device. Device transfers are currently unavailable.</p><div class="transfer-policy"><strong>Your edition stays safe.</strong><p>Continue reading on your original device, or contact us for help accessing your edition.</p></div><a class="transfer-primary" href="mailto:admin@readobiism.com?subject=OBI-ISM%20reader%20support">CONTACT SUPPORT <span aria-hidden="true">${ARROW}</span></a><a class="transfer-back" href="/">&larr; Back to OBI-ISM</a></div>`;
-          return;
-        }
-        app.innerHTML = `<div class="transfer-card">
-          <a class="transfer-brand" href="/" aria-label="OBI-ISM home">OBI<span>–ISM</span></a>
-          <p class="transfer-eyebrow">YOUR PROTECTED EDITION</p>
-          <h1>Move your <em>edition.</em></h1>
-          <p class="transfer-intro">Your edition is active on another browser or device. Move it here to continue reading.</p>
-          <div class="transfer-policy"><strong>One active device</strong><p>Your previous browser or device keeps access until the move is complete.</p></div>
-          <div id="transfer-payment" class="transfer-payment" hidden><p class="transfer-section-label">TRANSFER PAYMENT</p><p class="transfer-help">Choose how you would like to pay for this transfer.</p><label class="transfer-label" for="transfer-currency">Currency and payment method</label><select id="transfer-currency" class="transfer-input"><option value="NGN">Naira · Paystack</option><option value="USD">US dollars · Stripe</option></select><p id="transfer-price" class="transfer-price"></p><p class="transfer-receipt" id="transfer-receipt-wrap" hidden>Receipt email: <strong id="transfer-receipt-email"></strong></p><div id="transfer-receipt-field" hidden><label class="transfer-label" for="transfer-receipt-input">Email for your receipt</label><input id="transfer-receipt-input" class="transfer-input" type="email" autocomplete="email" placeholder="you@example.com"></div></div>
-          <p id="transfer-status" class="transfer-status" role="status" aria-live="polite">Checking your edition…</p>
-          <button class="transfer-primary" id="transfer-submit" type="button" disabled>CONTINUE <span aria-hidden="true">${ARROW}</span></button>
-          <button class="transfer-primary transfer-recovery-check" id="transfer-retry" type="button" hidden>TRY AGAIN <span aria-hidden="true">${ARROW}</span></button>
-          <a id="transfer-sign-in" class="transfer-back" href="/login?next=reader" hidden>Sign in to your account</a>
-          <a class="transfer-back" href="mailto:admin@readobiism.com?subject=OBI-ISM%20reader%20support">Need help? Contact support</a>
-        </div>`;
-        const status = document.getElementById('transfer-status');
-        const submit = document.getElementById('transfer-submit');
-        const retry = document.getElementById('transfer-retry');
-        const payment = document.getElementById('transfer-payment');
-        const currency = document.getElementById('transfer-currency');
-        const receipt = document.getElementById('transfer-receipt-input');
-        const money = (n, c) => new Intl.NumberFormat('en-NG', { style: 'currency', currency: c }).format(n / 100);
-        let pricing = null, paidMove = false;
-        const showStatus = (text, error = false) => { status.textContent = text; status.hidden = !text; status.classList.toggle('is-error', error); };
-        const updatePrice = () => {
-          const quote = pricing?.[currency.value];
-          document.getElementById('transfer-price').textContent = quote ? 'Transfer ' + money(quote.subtotal_minor, currency.value) + (quote.fee_minor ? ' + Paystack charge ' + money(quote.fee_minor, currency.value) : '') + ' = total ' + money(quote.total_minor, currency.value) : 'Price unavailable. Please retry.';
-        };
-        const requestTransfer = (payload) => apiFetch('/api/reader/transfer/direct', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({session_id:sessionId, device_token:deviceToken, ...payload}) });
-        const checkTransfer = async () => {
-          submit.disabled = true; retry.hidden = true; showStatus('Checking your edition…');
-          try {
-            const response = await requestTransfer({ action:'quote' });
-            const body = await response.json().catch(() => ({}));
-            if (response.status === 401) { document.getElementById('transfer-sign-in').hidden = false; throw Error('Sign in to the account that owns this edition to continue.'); }
-            if (!response.ok) throw Error(body.error || 'Could not check your edition. Please try again.');
-            if (body.access) { await start(); return; }
-            paidMove = body.paymentRequired === true; pricing = body.prices;
-            payment.hidden = !paidMove;
-            if (paidMove) {
-              const email = body.receiptEmail || '';
-              document.getElementById('transfer-receipt-wrap').hidden = !email;
-              document.getElementById('transfer-receipt-email').textContent = email;
-              document.getElementById('transfer-receipt-field').hidden = Boolean(email);
-              receipt.required = !email;
-              updatePrice();
-            }
-            submit.innerHTML = (paidMove ? 'CONTINUE TO PAYMENT' : 'MOVE EDITION') + ` <span aria-hidden="true">${ARROW}</span>`;
-            showStatus(paidMove ? 'The transfer fee is shown before you pay.' : 'This move is free.');
-            submit.disabled = false;
-          } catch(error) { showStatus(error.message || 'Could not check your edition. Please try again.', true); retry.hidden = false; }
-        };
-        retry.addEventListener('click', checkTransfer);
-        currency.addEventListener('change', updatePrice);
-        submit.addEventListener('click', async () => {
-          if (paidMove && receipt.required && !receipt.reportValidity()) return;
-          submit.disabled = true; showStatus(paidMove ? 'Opening secure checkout…' : 'Moving your edition…');
-          try {
-            const payload = { action:'move' };
-            if (paidMove) { const quote = pricing?.[currency.value]; if (!quote) throw Error('The price is unavailable. Please try again.'); Object.assign(payload, {currency:currency.value, quoted_total_minor:quote.total_minor, receipt_email:receipt.value.trim()}); }
-            const response = await requestTransfer(payload), body = await response.json().catch(() => ({}));
-            if (validTransferOrder(body.orderId)) localStorage.setItem('obi-ism.transfer-order.' + sessionId, body.orderId);
-            if (!response.ok) { if (body.code === 'price_changed' || body.code === 'transfer_policy_changed') { await checkTransfer(); showStatus('The transfer terms changed. Please review the updated amount.', true); return; } throw Error(body.error || 'Could not move your edition.'); }
-            if (body.paymentRequired && !body.alreadyPaid) { const target = new URL(body.url), host = currency.value === 'NGN' ? 'checkout.paystack.com' : 'checkout.stripe.com'; if (target.protocol !== 'https:' || target.hostname !== host || !validTransferOrder(body.orderId)) throw Error('Payment could not be opened. Contact support before trying again.'); location.assign(target.href); return; }
-            await start();
-          } catch(error) { showStatus(error.message || 'Could not move your edition. Please try again.', true); submit.disabled = false; }
-        });
-        await checkTransfer();
-      };
+      const offerTransfer = () => fail("Sign in to the account that owns your edition. Your access follows your account on any device.", false, true);
       const render = (edition, loadSection) => {
         let current = 0;
         const chapters = edition.chapters.filter((chapter) => chapter.kind !== "part");
@@ -245,7 +154,7 @@
           : "";
         const focusShield = `<div class="reader-focus-shield" id="reader-focus-shield" hidden aria-hidden="true"><div class="reader-focus-card"><p class="reader-focus-brand">OBI–<span>ISM</span></p><p class="reader-focus-eyebrow">READING PAUSED</p><strong>Return to this window to continue.</strong><small>Screenshots are traceable to this licensed copy.</small></div></div>`;
         app.className = "reader-shell";
-        app.innerHTML = `<header class="reader-bar" id="reader-bar"><p class="brand">OBI–<span>ISM</span></p><div class="reader-bar-actions"><button class="chapter-toggle" id="chapter-toggle" type="button" aria-controls="chapter-sidebar" aria-expanded="false">CHAPTERS</button><div class="reader-actions-group" id="reader-actions-group"><button class="search-button" id="search-open" type="button" aria-expanded="false" aria-controls="search-panel"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg><span>SEARCH</span></button><button class="feedback-button" id="feedback-open" type="button"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg><span>FEEDBACK</span></button><a class="feedback-button reader-security-link" href="/security" title="Account security"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg><span>SECURITY</span></a></div><button class="reader-menu-button" id="reader-menu-toggle" type="button" aria-expanded="false" aria-controls="reader-actions-group" aria-label="More reader actions"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg></button><p class="secure">PRIVATE EDITION<br>ONE DEVICE · READ ONLY</p></div></header><div class="reader-install-bar" id="reader-install-wrap"><button class="reader-install" id="reader-install" type="button" hidden>INSTALL APP</button><p class="reader-install-help" id="reader-install-help" hidden>On iPhone or iPad, open this page in Safari, tap Share, then choose <strong>Add to Home Screen</strong>.</p></div><div class="search-panel" id="search-panel" hidden><div class="search-panel-inner"><div class="search-input-wrap"><label class="sr-only" for="search-input">Search the book</label><input type="search" id="search-input" placeholder="Search the book..." maxlength="200" autocomplete="off" spellcheck="false"><button type="button" id="search-close" class="search-close" aria-label="Close search">CLOSE</button></div><div class="search-results" id="search-results" aria-live="polite" aria-label="Search results"></div></div></div><section class="book"><button class="toc-backdrop" id="toc-backdrop" type="button" aria-label="Close chapters" hidden></button><nav class="toc" id="chapter-sidebar" aria-label="Table of contents"><div class="toc-header"><h2>CONTENTS</h2><button class="toc-close" id="toc-close" type="button" aria-label="Close chapters">CLOSE</button></div><div id="contents"></div>${licenseCard}</nav><article class="reading" id="reading"></article></section>${licenseField}${mark}${focusShield}`;
+        app.innerHTML = `<header class="reader-bar" id="reader-bar"><p class="brand">OBI–<span>ISM</span></p><div class="reader-bar-actions"><button class="chapter-toggle" id="chapter-toggle" type="button" aria-controls="chapter-sidebar" aria-expanded="false">CHAPTERS</button><div class="reader-actions-group" id="reader-actions-group"><button class="search-button" id="search-open" type="button" aria-expanded="false" aria-controls="search-panel"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg><span>SEARCH</span></button><button class="feedback-button" id="feedback-open" type="button"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path></svg><span>FEEDBACK</span></button><a class="feedback-button reader-security-link" href="/security" title="Account security"><svg class="reader-btn-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg><span>SECURITY</span></a></div><button class="reader-menu-button" id="reader-menu-toggle" type="button" aria-expanded="false" aria-controls="reader-actions-group" aria-label="More reader actions"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg></button><p class="secure">PRIVATE EDITION<br>ACCOUNT ACCESS · READ ONLY</p></div></header><div class="reader-install-bar" id="reader-install-wrap"><button class="reader-install" id="reader-install" type="button" hidden>INSTALL APP</button><p class="reader-install-help" id="reader-install-help" hidden>On iPhone or iPad, open this page in Safari, tap Share, then choose <strong>Add to Home Screen</strong>.</p></div><div class="search-panel" id="search-panel" hidden><div class="search-panel-inner"><div class="search-input-wrap"><label class="sr-only" for="search-input">Search the book</label><input type="search" id="search-input" placeholder="Search the book..." maxlength="200" autocomplete="off" spellcheck="false"><button type="button" id="search-close" class="search-close" aria-label="Close search">CLOSE</button></div><div class="search-results" id="search-results" aria-live="polite" aria-label="Search results"></div></div></div><section class="book"><button class="toc-backdrop" id="toc-backdrop" type="button" aria-label="Close chapters" hidden></button><nav class="toc" id="chapter-sidebar" aria-label="Table of contents"><div class="toc-header"><h2>CONTENTS</h2><button class="toc-close" id="toc-close" type="button" aria-label="Close chapters">CLOSE</button></div><div id="contents"></div>${licenseCard}</nav><article class="reading" id="reading"></article></section>${licenseField}${mark}${focusShield}`;
         const watermark = app.querySelector("[data-license-watermark]");
         if (watermark) {
           const watermarkSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="460" height="180"><text x="10" y="96" transform="rotate(-24 230 90)" fill="#10130f" fill-opacity=".06" font-family="ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="800" letter-spacing="1">${escape(watermarkText)}</text></svg>`;
@@ -348,7 +257,7 @@
             if (chapters[current].id !== metadata.id) return;
             const state = readerState.get(chapter.id) || { section_id: chapter.id, bookmark: 0, note: "", progress: 0 };
             readerState.set(chapter.id, state);
-            reading.innerHTML = `<div class="notice">This is your protected OBI-ISM edition. Access is tied to this purchase and this device. Copying and sharing controls are intentionally limited.</div><div class="chapter-tools"><button class="chapter-tool" id="bookmark-toggle" type="button" aria-pressed="false" aria-label="Save chapter" title="Save chapter">${starIcon(false)}</button><button class="chapter-tool" id="note-toggle" type="button" aria-label="Add note" title="Add note">${penIcon()}</button><span class="chapter-progress" id="chapter-progress">0%</span></div><p class="chapter-label">${escape(chapter.label)}</p><h1>${escape(chapter.title)}</h1>${chapter.paragraphs.map((paragraph, i) => `<p data-paragraph="${i}">${escape(paragraph)}</p>`).join("")}<nav class="chapter-nav"><button id="previous" ${current === 0 ? "disabled" : ""}>PREVIOUS</button><button id="next" ${current === chapters.length - 1 ? "disabled" : ""}>NEXT</button></nav><p class="footer-note">OBI-ISM: Building a Just Society Through Character · Protected browser edition · <a href="/?gift=1#edition">Gift this edition</a> · <a href="/bulk">Order for your team or group</a></p>`;
+            reading.innerHTML = `<div class="notice">This is your protected OBI-ISM edition. Access follows your signed-in account. Copying and sharing controls are intentionally limited.</div><div class="chapter-tools"><button class="chapter-tool" id="bookmark-toggle" type="button" aria-pressed="false" aria-label="Save chapter" title="Save chapter">${starIcon(false)}</button><button class="chapter-tool" id="note-toggle" type="button" aria-label="Add note" title="Add note">${penIcon()}</button><span class="chapter-progress" id="chapter-progress">0%</span></div><p class="chapter-label">${escape(chapter.label)}</p><h1>${escape(chapter.title)}</h1>${chapter.paragraphs.map((paragraph, i) => `<p data-paragraph="${i}">${escape(paragraph)}</p>`).join("")}<nav class="chapter-nav"><button id="previous" ${current === 0 ? "disabled" : ""}>PREVIOUS</button><button id="next" ${current === chapters.length - 1 ? "disabled" : ""}>NEXT</button></nav><p class="footer-note">OBI-ISM: Building a Just Society Through Character · Protected browser edition · <a href="/?gift=1#edition">Gift this edition</a> · <a href="/bulk">Order for your team or group</a></p>`;
             window.OBI_READ_ALONG?.mount({reading,sectionId:chapter.id,sessionId,deviceToken:currentDeviceToken,enabled:license.read_along === true,apiFetch});
             if (license.read_along_recurring) {
               const manage = document.createElement("button"); manage.className = "chapter-tool"; manage.type = "button"; manage.textContent = "Manage membership";
@@ -403,7 +312,7 @@
             if (chapters[current].id === metadata.id) {
               const moved = error?.code === "session_moved";
               reading.innerHTML = moved
-                ? `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>Your reading session ended because this account was signed in on another device. Sign in again to transfer the edition here.</p><a class="retry" href="/login?next=reader">SIGN IN TO CONTINUE</a>`
+                ? `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>Your reading session has ended. Sign in again to continue reading.</p><a class="retry" href="/login?next=reader">SIGN IN TO CONTINUE</a>`
                 : `<p class="chapter-label">${escape(metadata.label)}</p><h1>${escape(metadata.title)}</h1><p>We could not load this section. Reconnect and try again.</p><button id="retry-section">RETRY SECTION</button>`;
             }
             document.getElementById("retry-section")?.addEventListener("click", () => void show(current));
@@ -445,7 +354,7 @@
           : new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
         const modal = document.createElement("div");
         modal.className = "feedback-modal certificate-modal";
-        modal.innerHTML = `<div class="feedback-backdrop" data-certificate-close></div><section class="certificate-card" role="dialog" aria-modal="true" aria-labelledby="certificate-title" tabindex="-1"><button class="feedback-close" type="button" data-certificate-close aria-label="Close certificate">×</button><p class="certificate-eyebrow">OBI–ISM · LICENSED EDITION</p><div class="certificate-ornament" aria-hidden="true">✦</div><h2 id="certificate-title">Certificate of Licensed Reading</h2><p class="certificate-lead">This certifies that</p><p class="certificate-name">${escape(name)}</p>${license.name && contact ? `<p class="certificate-email">${escape(contact)}</p>` : ""}<p class="certificate-lead">is the licensed reader of the complete digital edition of</p><p class="certificate-book">Building a Just Society Through Character</p><div class="certificate-details"><div><span>EDITION</span><strong>${escape(license.edition || license.reference)}</strong></div><div><span>COPY REFERENCE</span><strong>${escape(license.reference || "—")}</strong></div><div><span>ACTIVATED</span><strong>${escape(issued)}</strong></div><div><span>DEVICE</span><strong>${escape(license.device || "Registered reader")}</strong></div></div><p class="certificate-note">This is a personal, traceable licence. The edition is bound to one active device and may be moved only through the verified transfer process.</p><div class="certificate-signature"><span>OBI–<i>ISM</i></span><small>PEOPLE · PRINCIPLES · PROGRESS</small></div><button class="feedback-submit" id="certificate-download" type="button">DOWNLOAD CERTIFICATE ${ARROW}</button></section>`;
+        modal.innerHTML = `<div class="feedback-backdrop" data-certificate-close></div><section class="certificate-card" role="dialog" aria-modal="true" aria-labelledby="certificate-title" tabindex="-1"><button class="feedback-close" type="button" data-certificate-close aria-label="Close certificate">×</button><p class="certificate-eyebrow">OBI–ISM · LICENSED EDITION</p><div class="certificate-ornament" aria-hidden="true">✦</div><h2 id="certificate-title">Certificate of Licensed Reading</h2><p class="certificate-lead">This certifies that</p><p class="certificate-name">${escape(name)}</p>${license.name && contact ? `<p class="certificate-email">${escape(contact)}</p>` : ""}<p class="certificate-lead">is the licensed reader of the complete digital edition of</p><p class="certificate-book">Building a Just Society Through Character</p><div class="certificate-details"><div><span>EDITION</span><strong>${escape(license.edition || license.reference)}</strong></div><div><span>COPY REFERENCE</span><strong>${escape(license.reference || "—")}</strong></div><div><span>ACTIVATED</span><strong>${escape(issued)}</strong></div><div><span>DEVICE</span><strong>${escape(license.device || "Registered reader")}</strong></div></div><p class="certificate-note">This is a personal, traceable licence. Sign in to your account to read on your devices.</p><div class="certificate-signature"><span>OBI–<i>ISM</i></span><small>PEOPLE · PRINCIPLES · PROGRESS</small></div><button class="feedback-submit" id="certificate-download" type="button">DOWNLOAD CERTIFICATE ${ARROW}</button></section>`;
         document.body.append(modal);
         const card = modal.querySelector(".certificate-card");
         const close = () => { document.removeEventListener("keydown", onKey); modal.remove(); };
@@ -689,6 +598,9 @@
           : android
             ? "On Android, open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. You can also continue in this browser."
             : "On desktop, use the install icon in your browser address bar or menu. You can also continue in this browser.";
+        const stay = document.createElement("button");
+        stay.type = "button"; stay.className = "reader-install"; stay.textContent = "CONTINUE IN BROWSER";
+        button.after(stay); stay.addEventListener("click", () => document.getElementById("reader-install-wrap")?.setAttribute("hidden", ""));
         button.addEventListener("click", async () => {
           if (deferredInstallPrompt) {
             deferredInstallPrompt.prompt();
@@ -713,20 +625,20 @@
         if (!validSession(sessionId)) {
           try {
             const access = await apiFetch("/api/account/access", { cache: "no-store" });
-            if (access.ok) sessionId = (await access.json()).sessionId;
+            if (access.ok) { const data=await access.json(); if(data.verificationRequired) { location.assign("/verify-email"); return; } sessionId=data.sessionId; }
           } catch { /* fall through to the access screen */ }
         }
         if (!validSession(sessionId) && validSession(pendingReturn)) sessionId = pendingReturn;
         if (!validSession(sessionId)) return fail("Please sign in to your account to open your edition.", false, true);
-        const tokenKey = `obi-ism.reader-device.${sessionId}`;
-        let deviceToken = localStorage.getItem(tokenKey);
-        if (!deviceToken) { deviceToken = newToken(); localStorage.setItem(tokenKey, deviceToken); }
+        const tokenKey = "obi-ism.account-device";
+        let deviceToken = currentDeviceToken || newToken();
+        try {
+          deviceToken = localStorage.getItem(tokenKey) || localStorage.getItem(`obi-ism.reader-device.${sessionId}`) || deviceToken;
+          localStorage.setItem(tokenKey, deviceToken);
+        } catch { /* Device identification is optional browser storage. */ }
         currentDeviceToken = deviceToken;
-        const transferKey="obi-ism.transfer-order."+sessionId, pendingTransfer=localStorage.getItem(transferKey);
-        if (validTransferOrder(pendingTransfer)) {
-          try { const response=await apiFetch("/api/reader/transfer/payment/complete",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({order_id:pendingTransfer,device_token:deviceToken})}); const body=await response.json().catch(()=>({})); if (response.status===401) return fail("Sign in to finish your transfer payment.",false,true); if (!response.ok && body.pending) return showPendingTransfer(body); if (!response.ok) return fail(body.error||"Payment confirmation is temporarily unavailable. Please retry.",true); localStorage.removeItem(transferKey); } catch { return fail("Payment confirmation is temporarily unavailable. Please retry.",true); }
-        }
-        localStorage.setItem("obi-ism.last-session", sessionId);
+        // Old transfer checkout references are ignored; no fee is required.
+        try { localStorage.setItem("obi-ism.last-session", sessionId); } catch {}
         const claimOnce = async () => {
           const response = await apiFetch("/api/reader/claim", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ session_id: sessionId, device_token: deviceToken }) });
           return { ok: response.ok, status: response.status, body: await response.json().catch(() => ({})) };
@@ -739,6 +651,7 @@
             claim = await claimOnce();
           }
           if (!claim.ok) {
+            if (claim.body?.code === "verify_email") { location.assign("/verify-email"); return; }
             if (claim.status !== 404) { try { window.OBI_ANALYTICS?.track("payment_verification_failed"); } catch {} }
             if (claim.body && claim.body.code === "expired") return fail(claim.body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
             if (claim.status === 401) return offerTransfer(deviceToken);
@@ -754,7 +667,8 @@
           if (new URLSearchParams(location.search).has("session_id")) {
             try { localStorage.setItem("obi-ism.purchased-reader", "1"); } catch {}
             const confirmedKey = `obi-ism.purchase-confirmed.${sessionId}`;
-            if (!sessionStorage.getItem(confirmedKey)) {
+            let alreadyConfirmed = false; try { alreadyConfirmed = Boolean(sessionStorage.getItem(confirmedKey)); } catch {}
+            if (!alreadyConfirmed) {
               try {
                 window.OBI_ANALYTICS?.track("payment_success");
                 window.OBI_ANALYTICS?.track("purchase_recorded");
@@ -763,12 +677,12 @@
               } catch {}
             }
           }
-          if (location.hostname === "127.0.0.1" && location.port === "5514" && localStorage.getItem("obi-ism.local-pending-paystack") === sessionId) localStorage.removeItem("obi-ism.local-pending-paystack");
+          try { if (location.hostname === "127.0.0.1" && location.port === "5514" && localStorage.getItem("obi-ism.local-pending-paystack") === sessionId) localStorage.removeItem("obi-ism.local-pending-paystack"); } catch {}
           const reader = await apiFetch(`/api/reader?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
           if (!reader.ok) {
             const body = await reader.json().catch(() => ({}));
             if (body && body.code === "expired") return fail(body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
-            if (reader.status === 401) return fail("Your reading session ended because this account was signed in on another device. Sign in again to transfer the edition here.", false, true);
+            if (reader.status === 401) return fail("Your reading session has ended. Sign in again to continue reading.", false, true);
             return fail(body.error || "We could not load this protected edition.", reader.status === 403 || reader.status === 404);
           }
           const edition = await reader.json();
@@ -793,7 +707,7 @@
                 const response = await apiFetch(`/api/reader/state?session_id=${encodeURIComponent(sessionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
                 if (!response.ok && [401, 403].includes(response.status)) {
                   try { localStorage.removeItem(tokenKey); } catch {}
-                  fail("This edition was moved to another device. Sign in again if you want to move it back here.", false, true);
+                  fail("Your reading session has ended. Sign in again to continue reading.", false, true);
                 }
               } catch { /* A transient network failure should not sign the reader out. */ }
             }, 30000);

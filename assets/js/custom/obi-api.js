@@ -15,7 +15,7 @@
     ? "http://127.0.0.1:5514"
     : "";
   const apiFetch = (path, options = {}) => {
-    const token = localStorage.getItem("obi-ism.session-token");
+    let token = ""; try { token = localStorage.getItem("obi-ism.session-token") || ""; } catch {}
     const standalone = window.matchMedia?.("(display-mode: standalone)")?.matches || window.navigator.standalone;
     return fetch(`${base}${path}`, {
       ...options,

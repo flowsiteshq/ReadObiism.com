@@ -6,7 +6,7 @@
     ? "http://127.0.0.1:5514"
     : "";
   const apiFetch = (path, options = {}) => {
-    const token = localStorage.getItem("obi-ism.session-token");
+    let token = ""; try { token = localStorage.getItem("obi-ism.session-token") || ""; } catch {}
     return fetch(`${base}${path}`, {
       ...options,
       credentials: "include",
@@ -23,3 +23,4 @@
   };
   window.OBI_API = Object.freeze({ fetch: apiFetch, checkoutDestination });
 })();
+
