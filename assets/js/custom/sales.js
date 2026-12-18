@@ -24,18 +24,7 @@
       if (accessEl) accessEl.textContent = `Access lasts ${data.accessDays} days from purchase.`;
       const transferStatus = document.getElementById('sales-transfer-status');
       document.body.classList.add('sales-price-ready');
-      if (transferStatus) {
-        try {
-          const features = await (window.OBI_FEATURES_PROMISE || window.OBI_API.fetch('/api/features', { cache: 'no-store' }).then(r => (r.ok ? r.json() : null)));
-          if (features?.features?.device_transfer === false) {
-            transferStatus.textContent = 'Device transfers are currently unavailable.';
-          } else if (features?.features?.device_transfer === true && Number.isInteger(data.transferFreeDays) && data.transferFreeDays >= 0) {
-            transferStatus.textContent = data.transferFreeDays === 0
-              ? 'Device transfers are available for a fee, shown before payment.'
-              : `Device transfers are free for ${data.transferFreeDays} ${data.transferFreeDays === 1 ? 'day' : 'days'} after purchase. A fee applies afterward and is shown before payment.`;
-          }
-        } catch { /* Keep support guidance if transfer availability cannot be checked. */ }
-      }
+      if (transferStatus) transferStatus.textContent = "Sign in on another device to continue reading. No transfer fees.";
     } catch {
       if (heroPrice) heroPrice.textContent = 'Current price unavailable';
       if (finalPrice) finalPrice.textContent = 'Current price unavailable';
