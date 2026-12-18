@@ -123,6 +123,7 @@
       if (mode === "login" && body.sessionId && payload.device_token) {
         try { localStorage.setItem("obi-ism.account-device", payload.device_token); } catch {}
       }
+      if (body.verificationRequired) { location.assign("/verify-email"); return; }
       const next = params.get("next");
       if (next === "reader" && !body.access) {
         let pendingReader = "";

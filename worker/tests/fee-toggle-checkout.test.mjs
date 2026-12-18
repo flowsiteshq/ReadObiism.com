@@ -47,7 +47,7 @@ test('fee disabled for checkout remains valid when re-enabled before payment ver
   const checkout=await worker.fetch(new Request('https://readobiism.com/api/checkout',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({email:'fee@example.test',device_token:'b'.repeat(48),currency:'NGN',quoted_total_minor:699500})}),env);
   assert.equal(checkout.status,200,await checkout.clone().text());assert.equal(initialized.amount,699500);assert.equal(initialized.metadata.processing_fee_minor,'0');
   await setFeatureFlag(env,'paystack_processing_charge',true,'admin@example.test');
-  const claim=await worker.fetch(new Request('https://readobiism.com/api/reader/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({session_id:initialized.reference,device_token:'b'.repeat(48)})}),env);
+  const claim=await worker.fetch(new Request('https://readobiism.com/api/reader/claim',{method:'POST',headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:JSON.stringify({session_id:initialized.reference,device_token:'b'.repeat(48)})}),env);
   assert.equal(claim.status,200,await claim.clone().text());assert.equal(db.raw.prepare('SELECT amount_cents FROM purchases').get().amount_cents,699500);
  }finally{globalThis.fetch=old}
 });

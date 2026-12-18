@@ -37,6 +37,7 @@ test('account owners read on multiple active devices and retain synced reader st
   const registration = await worker.fetch(jsonRequest('https://readobiism.com/api/account/register', 'POST', { email: 'owner@example.test', password: 'password-123' }, { Origin: 'https://readobiism.com' }), env);
   assert.equal(registration.status, 200, await registration.clone().text());
   const cookie = registration.headers.get('set-cookie').split(';')[0];
+  db.raw.prepare("UPDATE obi_accounts SET email_verified=1 WHERE email='owner@example.test'").run();
   const firstToken = 'f'.repeat(48);
   const secondToken = 'g'.repeat(48);
   const firstClaim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: firstToken }, { Cookie: cookie }), env);
@@ -69,6 +70,7 @@ test('a second-device login registers independently and revocation ends only its
   const sessionId = await seed(db);
   const registration = await worker.fetch(jsonRequest('https://readobiism.com/api/account/register', 'POST', { email: 'owner@example.test', password: 'password-123' }, { Origin: 'https://readobiism.com' }), env);
   const firstCookie = registration.headers.get('set-cookie').split(';')[0];
+  db.raw.prepare("UPDATE obi_accounts SET email_verified=1 WHERE email='owner@example.test'").run();
   const firstToken = 'f'.repeat(48);
   const secondToken = 'g'.repeat(48);
   const claimed = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: firstToken }, { Cookie: firstCookie }), env);
@@ -100,6 +102,10 @@ test('fresh browser restores paid access without a checkout and preferences foll
  const db=database(),env={OBI_DB:db},sessionId=await seed(db);
  const registration=await worker.fetch(jsonRequest('https://readobiism.com/api/account/register','POST',{email:'owner@example.test',password:'password-123'},{Origin:'https://readobiism.com'}),env);
  const cookie=registration.headers.get('set-cookie').split(';')[0];
+ assert.equal((await registration.json()).verificationRequired,true);
+ const blocked=await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim','POST',{session_id:sessionId,device_token:'z'.repeat(48)},{Cookie:cookie}),env);
+ assert.equal((await blocked.json()).code,'verify_email');
+ db.raw.prepare("UPDATE obi_accounts SET email_verified=1 WHERE email='owner@example.test'").run();
  const prefs=await worker.fetch(jsonRequest('https://readobiism.com/api/account/reader-preferences','POST',{fontScale:1.2},{Cookie:cookie,Origin:'https://readobiism.com'}),env);
  assert.equal(prefs.status,200);
  const fresh=await worker.fetch(jsonRequest('https://readobiism.com/api/account/login','POST',{email:'owner@example.test',password:'password-123'},{Origin:'https://readobiism.com'}),env);
@@ -108,6 +114,9 @@ test('fresh browser restores paid access without a checkout and preferences foll
  assert.equal((await access.json()).sessionId,sessionId);
  const claim=await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim','POST',{session_id:sessionId,device_token:'z'.repeat(48)},{Cookie:freshCookie}),env);
  assert.equal(claim.status,200);
+ env.AI={run:async()=>({response:"chapters"})};
+ const ai=await worker.fetch(jsonRequest("https://readobiism.com/api/account/reader-assistant","POST",{query:"Show my notes"},{Cookie:freshCookie,Origin:"https://readobiism.com"}),env);
+ assert.deepEqual(await ai.json(),{action:"chapters",ai:true});
  const restored=await worker.fetch(new Request('https://readobiism.com/api/account/reader-preferences',{headers:{Cookie:freshCookie}}),env);
  assert.equal((await restored.json()).fontScale,1.2);
  const noCookie=await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`,{headers:{'x-obi-device-token':'z'.repeat(48)}}),env);

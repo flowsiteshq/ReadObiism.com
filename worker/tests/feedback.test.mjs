@@ -84,7 +84,7 @@ test('only an active, device-bound reader can submit and update feedback', async
   assert.equal(readBody.feedback.comment, 'Still excellent on a second read.');
 
   const wrongDevice = await worker.fetch(post({ session_id: sessionId, device_token: 'e'.repeat(48), rating: 5, comment: 'Not allowed.' }), env);
-  assert.equal(wrongDevice.status, 403);
+  assert.equal(wrongDevice.status, 401);
 
   const invalid = await worker.fetch(post({ session_id: sessionId, device_token: deviceToken, rating: 9, comment: '' }), env);
   assert.equal(invalid.status, 400);

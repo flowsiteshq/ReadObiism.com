@@ -625,7 +625,7 @@
         if (!validSession(sessionId)) {
           try {
             const access = await apiFetch("/api/account/access", { cache: "no-store" });
-            if (access.ok) sessionId = (await access.json()).sessionId;
+            if (access.ok) { const data=await access.json(); if(data.verificationRequired) { location.assign("/verify-email"); return; } sessionId=data.sessionId; }
           } catch { /* fall through to the access screen */ }
         }
         if (!validSession(sessionId) && validSession(pendingReturn)) sessionId = pendingReturn;
@@ -651,6 +651,7 @@
             claim = await claimOnce();
           }
           if (!claim.ok) {
+            if (claim.body?.code === "verify_email") { location.assign("/verify-email"); return; }
             if (claim.status !== 404) { try { window.OBI_ANALYTICS?.track("payment_verification_failed"); } catch {} }
             if (claim.body && claim.body.code === "expired") return fail(claim.body.error || "Your annual access has expired. Renew to continue reading.", false, false, true);
             if (claim.status === 401) return offerTransfer(deviceToken);

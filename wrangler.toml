@@ -18,3 +18,6 @@ database_id = "2d960ba0-0189-478f-9ea7-0ce9efa9b7f0"
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[ai]
+binding = "AI"
