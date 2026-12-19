@@ -1,0 +1,151 @@
+/* Reader shell polish: the reader must remain calm and usable before the book content begins. */
+:root {
+  --reader-header-height: 76px;
+  --reader-control-height: 44px;
+  --reader-edge: clamp(16px, 5vw, 88px);
+}
+
+.reader-welcome {
+  align-items: center;
+  background: #171b15;
+  border-bottom: 1px solid rgba(213, 172, 71, .28);
+  display: grid;
+  gap: 14px 28px;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  padding: 14px var(--reader-edge);
+}
+
+.reader-welcome > div:first-child { min-width: 0; }
+.reader-welcome .eyebrow { margin: 0 0 6px; }
+.reader-welcome .copy { font-size: clamp(14px, 1.2vw, 16px); line-height: 1.4; }
+.reader-welcome-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.reader-welcome-actions button,
+.reader-welcome-actions a {
+  align-items: center;
+  border-radius: 4px;
+  display: inline-flex;
+  justify-content: center;
+  min-height: var(--reader-control-height);
+  padding: 0 15px;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.reader-welcome-actions button:hover,
+.reader-welcome-actions a:hover { transform: translateY(-1px); }
+.reader-welcome-actions label {
+  align-items: center;
+  color: #e8d79e;
+  display: inline-flex;
+  font: 700 12px/1.2 ui-sans-serif, system-ui, sans-serif;
+  gap: 7px;
+  white-space: nowrap;
+}
+.reader-welcome-actions select {
+  min-height: 34px;
+  border: 1px solid rgba(213, 172, 71, .65);
+  border-radius: 4px;
+  background: #10130f;
+  color: #f5f0e6;
+  font: 500 13px/1 ui-sans-serif, system-ui, sans-serif;
+  padding: 0 8px;
+}
+.welcome-assistant {
+  background: #20251e;
+  border: 1px solid rgba(213, 172, 71, .28);
+  border-radius: 8px;
+  color: #f5f0e6;
+  display: grid;
+  gap: 12px;
+  grid-column: 1 / -1;
+  padding: 16px;
+}
+.welcome-assistant p { margin: 0; }
+.welcome-assistant form { align-items: stretch; display: flex; gap: 8px; }
+.welcome-assistant form label { color: #c9c1b3; flex: 1; font-size: 12px; }
+.welcome-assistant input {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+  border: 1px solid #494e43;
+  border-radius: 4px;
+  background: #10130f;
+  color: #f5f0e6;
+  padding: 11px 12px;
+}
+.welcome-assistant form button {
+  align-self: end;
+  min-height: 42px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--gold);
+  color: var(--ink);
+  font: 800 10px/1 ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: .1em;
+  padding: 0 18px;
+}
+.welcome-assistant > .reader-welcome-actions { justify-content: flex-start; }
+
+.reader-bar {
+  min-height: var(--reader-header-height);
+  padding: 14px var(--reader-edge);
+}
+.reader-bar-actions { gap: 9px; }
+.reader-bar-actions > button,
+.reader-bar-actions > a,
+.chapter-toggle,
+.reader-menu-button {
+  min-height: var(--reader-control-height);
+  border-radius: 4px;
+}
+.reader-btn-icon { height: 16px; width: 16px; }
+.secure { line-height: 1.35; }
+.reader-install-bar {
+  align-items: center;
+  background: #f0eadf;
+  border-bottom: 1px solid var(--rule);
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
+  justify-content: flex-end;
+  max-width: none;
+  min-height: 58px;
+  padding: 8px var(--reader-edge);
+}
+.reader-install-help { margin: 0; }
+.reader-account-link { display: none !important; }
+.book { min-height: calc(100vh - var(--reader-header-height)); }
+.toc { top: var(--reader-header-height); max-height: calc(100vh - var(--reader-header-height)); }
+
+@media (max-width: 1120px) {
+  .reader-welcome { grid-template-columns: 1fr; }
+  .reader-welcome-actions { justify-content: flex-start; }
+  .secure { display: none; }
+}
+
+@media (max-width: 820px) {
+  .reader-welcome { padding: 14px 16px; }
+  .reader-welcome-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .reader-welcome-actions button,
+  .reader-welcome-actions a { width: 100%; }
+  .reader-welcome-actions label { grid-column: 1 / -1; justify-content: space-between; }
+  .reader-welcome-actions select { flex: 1; }
+  .welcome-assistant form { flex-direction: column; }
+  .welcome-assistant form button { width: 100%; }
+  .reader-bar { padding: 12px 14px; }
+  .reader-install-bar { align-items: stretch; flex-direction: column; padding: 10px 14px; }
+  .reader-install, .reader-install-help { text-align: center; width: 100%; }
+  .reader-install-help { text-align: left; }
+}
+
+@media (max-width: 480px) {
+  .reader-welcome .copy { font-size: 13px; }
+  .reader-welcome-actions { grid-template-columns: 1fr; }
+  .reader-welcome-actions label { grid-column: auto; }
+  .reader-bar { min-height: 64px; }
+  .brand { font-size: 21px; }
+}
