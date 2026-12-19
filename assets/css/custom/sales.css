@@ -178,40 +178,6 @@ html{scroll-behavior:smooth}
   .sales-audience-grid{grid-template-columns:1fr}
   .sales-actions{align-items:flex-start;flex-direction:column}
 }
-.sales-page.sales-popup-open{overflow:hidden}
-.sales-lead-popup{position:fixed;inset:0;z-index:1400;display:grid;place-items:center;padding:18px;background:rgba(6,10,13,.72);backdrop-filter:blur(4px)}
-.sales-lead-popup[hidden]{display:none}
-.sales-lead-dialog{position:relative;width:min(100%,620px);max-height:min(92dvh,780px);overflow:auto;background:#f8f6f0;color:#171b1e;border:1px solid #d3c9b5;border-radius:12px;box-shadow:0 28px 90px rgba(0,0,0,.38)}
-.sales-lead-body{padding:clamp(26px,5vw,48px)}
-.sales-lead-close{position:absolute;right:14px;top:12px;width:40px;height:40px;border:0;border-radius:50%;background:transparent;color:#39362f;font-size:29px;line-height:1;cursor:pointer}
-.sales-lead-kicker{margin:4px 44px 8px 0;color:#80651e;font:800 11px/1.4 Arial,sans-serif;letter-spacing:.14em}
-.sales-lead-body h2{margin:0 0 12px;font-size:clamp(32px,5vw,44px);line-height:1.08}
-.sales-lead-title{max-width:44ch;margin:0 0 8px;font-weight:800;line-height:1.5}
-.sales-lead-description{margin:0 0 20px;color:#5b574f;line-height:1.6}
-.sales-lead-body form{display:grid;gap:9px}
-.sales-lead-body form>label:not(.sales-lead-consent){font-size:12px;font-weight:800}
-.sales-lead-body input[type=text],.sales-lead-body input[type=email],.sales-lead-body input[type=password]{width:100%;min-height:48px;padding:12px 14px;border:1px solid #bfb7a8;border-radius:5px;background:#fff;color:#161b1e;font:16px Arial,sans-serif}
-.sales-lead-consent{display:flex;align-items:flex-start;gap:10px;margin:5px 0 0;font-size:13px;line-height:1.5;color:#514d45}
-.sales-lead-consent input{width:17px;height:17px;margin:2px 0 0;flex:none;accent-color:#80651e}
-.sales-lead-privacy{margin:0 0 4px;font-size:12px;line-height:1.5;color:#625f58}
-.sales-lead-privacy a{color:#665018;text-underline-offset:3px}
-.sales-lead-body .sales-primary{width:100%;min-height:52px;justify-content:center}
-.sales-lead-body #sales-lead-status{min-height:20px;margin:2px 0;color:#5b574f;font-size:13px}
-.sales-lead-dismiss{display:block;margin:12px auto 0;padding:10px 18px;border:0;background:transparent;color:#59554d;text-decoration:underline;text-underline-offset:4px;cursor:pointer;font:600 14px Arial,sans-serif}
-.sales-lead-success h3{font:clamp(22px,3vw,30px)/1.2 Georgia,serif;margin:8px 0}
-.sales-lead-success p{line-height:1.6;color:#45413a}
-.sales-lead-success .sales-secondary{display:block;margin:16px 0 0;text-align:center;color:#4c473e}
-.sales-lead-success #sales-lead-guide-link{display:block;margin-top:12px}
-@media(max-width:600px){
-  .sales-lead-popup{align-items:end;padding:0;background:rgba(6,10,13,.62)}
-  .sales-lead-dialog{width:100%;max-height:90dvh;border-radius:16px 16px 0 0;border-bottom:0}
-  .sales-lead-body{padding:26px 22px calc(20px + env(safe-area-inset-bottom))}
-  .sales-lead-body h2{font-size:34px}
-  .sales-lead-description{font-size:14px;margin-bottom:15px}
-  .sales-lead-body form{gap:7px}
-}
-@media(prefers-reduced-motion:reduce){.sales-lead-popup{backdrop-filter:none}}
-
 /* Keep the sales experience aligned with the publication's ink, cream and gold palette. */
 .sales-page{--sales-paper:#f7f1e4;--sales-ink:#17140e;--sales-muted:#514b40;--sales-gold:#e9c46a}
 .sales-page .sales-eyebrow{color:#755617;line-height:1.5}
@@ -333,4 +299,86 @@ html{scroll-behavior:smooth}
 }
 @media(max-width:420px){
   .sales-four-cards,.sales-audience-grid{grid-template-columns:1fr}
+}
+/* specificity fixes for hero */
+.sales-page .sales-hero .sales-hero-note{font:700 22px/1.3 Georgia,serif!important;color:#f7f4ee!important;margin:0!important}
+.sales-page .sales-hero .sales-hero-lead{font-size:19px;line-height:1.7;max-width:620px;color:#e7ece7;margin:0}
+.sales-page .sales-hero .sales-hero-meta{font-size:13px;line-height:1.6;color:#d4ddd7;margin:8px 0 0;max-width:560px}
+.sales-page .sales-hero .sales-trust-line{font-size:13px;line-height:1.6;color:#cbd6cf;margin:16px 0 0;max-width:560px}
+@media(max-width:760px){
+  .sales-page .sales-hero .sales-hero-note{font-size:20px!important}
+  .sales-page .sales-hero .sales-hero-lead{font-size:16px;line-height:1.65}
+}
+@media(max-width:900px){
+  .sales-hero-media{order:0;justify-content:center}
+  .sales-hero-media img{width:min(62%,300px);max-height:340px}
+}
+@media(max-width:760px){
+  .sales-hero-media img{width:min(58%,240px);max-height:280px}
+}
+
+/* Conversion pass: use the publication green, keep the first screen calm, and
+   make the free-preview path as visible as the purchase path. */
+.sales-page{
+  --sales-paper:#f6f3ea;
+  --sales-ink:#15231c;
+  --sales-muted:#4d5a52;
+  --sales-gold:#e7c66a;
+  --sales-soft:#edf3ee;
+  --sales-line:#d5ddd6;
+  --sales-dark:#102a20;
+  --sales-green:#163c2d;
+  background:var(--sales-paper);
+  color:var(--sales-ink);
+}
+.sales-header,.sales-footer,.sales-hero,.sales-quote,.sales-final{
+  background:linear-gradient(180deg,#163c2d 0%,#102a20 100%);
+}
+.sales-header{border-bottom:1px solid rgba(231,198,106,.18)}
+.sales-brand span,.sales-hero .sales-eyebrow,.sales-quote .sales-eyebrow,.sales-final .sales-eyebrow{color:var(--sales-gold)}
+.sales-nav-button{border-color:rgba(231,198,106,.75)}
+.sales-nav-button:hover{background:rgba(231,198,106,.08)}
+.sales-page .sales-hero h1{max-width:12ch;letter-spacing:-.035em}
+.sales-hero-lead{max-width:620px}
+.sales-hero-price-line{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.sales-hero-price-line .promotion-price-original{margin:0;color:#a9b8ae;font-size:.68em}
+.sales-hero-price-line .promotion-discount{margin:0;color:var(--sales-gold);font-size:.55em}
+.sales-promotion{display:inline-flex;max-width:100%;margin:14px 0 0;padding:9px 12px;border:1px solid rgba(231,198,106,.55);border-radius:999px;background:rgba(7,24,17,.46);color:#f4e5b4;font:700 11px/1.4 Arial,sans-serif;letter-spacing:.04em}
+.sales-promotion strong{color:#fff;text-transform:uppercase}
+.sales-promotion b{color:#fff}
+.sales-hero .sales-actions{margin-top:20px}
+.sales-hero .sales-secondary{color:#f3efe6}
+.sales-positioning,.sales-author,.sales-application,.sales-page .edition{background:var(--sales-soft);color:var(--sales-ink)}
+.sales-positioning{border-bottom-color:#cfdad2}
+.sales-positioning .sales-eyebrow,.sales-page .sales-eyebrow{color:#2a6648}
+.sales-hero .sales-eyebrow,.sales-quote .sales-eyebrow,.sales-final .sales-eyebrow{color:var(--sales-gold)}
+.sales-start-here{padding:25px 0;background:#e9f0ea;border-bottom:1px solid #cfdad2}
+.sales-start-grid{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:28px}
+.sales-start-here h2{margin:6px 0 6px;font:700 clamp(25px,3vw,38px)/1.1 Georgia,serif;letter-spacing:-.025em}
+.sales-start-here p:not(.sales-eyebrow){margin:0;max-width:650px;color:#31423a;line-height:1.6}
+.sales-start-actions{display:flex;align-items:center;justify-content:flex-end;gap:18px;flex-wrap:wrap}
+.sales-start-actions .sales-secondary{color:#1f5a40}
+.sales-primary{background:var(--sales-gold);color:#13261d;border-radius:4px}
+.sales-principles article,.sales-parts article{background:#fbfdfb;border-color:#d3ddd5;border-top-color:#2f6a4f}
+.sales-principles span,.sales-parts span{color:#2f6a4f}
+.sales-parts h3,.sales-principles h3,.sales-audience-grid h3{color:#183128}
+.sales-application{border-top:1px solid #d3ddd5;border-bottom:1px solid #d3ddd5}
+.sales-audience-grid article{border-color:#c8d5cc}
+.sales-central-question{background:linear-gradient(180deg,#163c2d 0%,#112d22 100%)}
+.sales-page .edition .purchase-box{background:#fcfdfa;border-color:#ccd8cf;box-shadow:0 20px 50px -34px rgba(16,42,32,.35)}
+.sales-page .edition .price,.sales-page .edition .purchase-product{color:#183128}
+.sales-guide{border-color:#d3ddd5}
+.sales-guide-note{background:#edf4ef;border:1px solid #d3ddd5;border-radius:8px;padding:24px}
+.sales-guide-note .sales-eyebrow{margin-top:0}
+.sales-guide-note p{margin:0 0 10px}
+.sales-guide-note p:last-child{margin-bottom:0}
+.sales-guide-note a,.sales-faq a{color:#1f5a40}
+.sales-faq details{border-color:#d3ddd5}
+.sales-final{color:#fff}
+.sales-footer a{color:#f3efe6}
+.sales-footer div a{color:#dbe5df}
+@media(max-width:760px){
+  .sales-start-grid{grid-template-columns:1fr;gap:16px}
+  .sales-start-actions{justify-content:flex-start;align-items:flex-start;flex-direction:column}
+  .sales-start-actions .sales-primary{width:100%;max-width:420px}
 }

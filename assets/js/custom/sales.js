@@ -4,6 +4,8 @@
   const preface = document.getElementById('preface-text');
   const priceStatus = document.getElementById('sales-price-status');
   const heroPrice = document.getElementById('sales-hero-price');
+  const heroOriginalPrice = document.getElementById('sales-hero-original-price');
+  const heroDiscount = document.getElementById('sales-hero-discount');
   const finalPrice = document.getElementById('sales-final-price');
 
   async function loadPrice() {
@@ -15,10 +17,21 @@
     try {
       const data = await (window.OBI_PRICING_PROMISE || window.OBI_REFRESH_PRICING?.());
       const sale = data.promotion?.active ? data.sale : null;
+      const originalNgn = data.NGN;
+      const originalUsd = data.USD;
       const ngn = sale?.NGN || data.NGN;
       const usd = sale?.USD || data.USD;
       if (!ngn?.formatted || !usd?.formatted || !Number.isInteger(data.accessDays)) throw new Error();
       if (heroPrice) heroPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD`;
+      const promotionActive = Boolean(data.promotion?.active && sale?.NGN && sale?.USD);
+      if (heroOriginalPrice) {
+        heroOriginalPrice.textContent = `${originalNgn.formatted} NGN or ${originalUsd.formatted} USD`;
+        heroOriginalPrice.hidden = !promotionActive;
+      }
+      if (heroDiscount) {
+        heroDiscount.textContent = promotionActive ? `${data.promotion.percent}% OFF` : '';
+        heroDiscount.hidden = !promotionActive;
+      }
       if (finalPrice) finalPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD · ${data.accessDays}-day digital access`;
       const accessEl = document.getElementById('sales-access-duration');
       if (accessEl) accessEl.textContent = `Access lasts ${data.accessDays} days from purchase.`;
