@@ -51,6 +51,20 @@ function clean(value, max = 80) {
   return String(value || "").replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, max);
 }
 
+async function revokeOtherActiveDevices(db, accountId, currentDeviceId, now) {
+  await db.prepare(
+    "UPDATE account_devices SET status='revoked',revoked_at=? WHERE account_id=? AND status='active' AND id<>?",
+  ).bind(now, accountId, currentDeviceId).run();
+  // Remove the account sessions that were registered to the devices being
+  // moved off the account. The new account session remains valid.
+  await db.prepare(
+    "DELETE FROM obi_account_sessions WHERE account_id=? AND token_hash IN (SELECT token_hash FROM account_device_sessions WHERE account_id=? AND device_id<>?)",
+  ).bind(accountId, accountId, currentDeviceId).run();
+  await db.prepare(
+    "DELETE FROM account_device_sessions WHERE account_id=? AND device_id<>?",
+  ).bind(accountId, currentDeviceId).run();
+}
+
 export async function registerAccountDevice(db, { accountId, deviceHash, metadata = {}, nickname = "" }) {
   await ensureAccountDeviceSchema(db);
   if (!accountId || !deviceHash) return null;
@@ -62,7 +76,6 @@ export async function registerAccountDevice(db, { accountId, deviceHash, metadat
     pwa: metadata.pwa ? 1 : 0,
     nickname: clean(nickname, 80),
   };
-  // Each authenticated browser is registered independently.
   const existing = await db.prepare("SELECT id,nickname FROM account_devices WHERE account_id=? AND device_hash=?")
     .bind(accountId, deviceHash)
     .first();
@@ -70,12 +83,14 @@ export async function registerAccountDevice(db, { accountId, deviceHash, metadat
     await db.prepare(
       "UPDATE account_devices SET platform=?,operating_system=?,browser=?,pwa=?,nickname=CASE WHEN ?<>'' THEN ? ELSE nickname END,last_active_at=?,status='active',revoked_at=NULL WHERE id=?",
     ).bind(values.platform, values.operatingSystem, values.browser, values.pwa, values.nickname, values.nickname, now, existing.id).run();
+    await revokeOtherActiveDevices(db, accountId, existing.id, now);
     return { ...existing, ...values, last_active_at: now, status: "active" };
   }
   const deviceId = id();
   await db.prepare(
     "INSERT INTO account_devices(id,account_id,device_hash,platform,operating_system,browser,pwa,nickname,first_seen_at,last_active_at,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
   ).bind(deviceId, accountId, deviceHash, values.platform, values.operatingSystem, values.browser, values.pwa, values.nickname, now, now, "active").run();
+  await revokeOtherActiveDevices(db, accountId, deviceId, now);
   return { id: deviceId, ...values, first_seen_at: now, last_active_at: now, status: "active" };
 }
 
@@ -115,6 +130,7 @@ export async function touchActiveAccountDevice(db, { accountId, deviceHash, meta
   await db.prepare(
     "UPDATE account_devices SET platform=?,operating_system=?,browser=?,pwa=?,last_active_at=? WHERE id=? AND status='active'",
   ).bind(values.platform, values.operatingSystem, values.browser, values.pwa, now, existing.id).run();
+  await revokeOtherActiveDevices(db, accountId, existing.id, now);
   return { ...existing, ...values, last_active_at: now, status: "active" };
 }
 

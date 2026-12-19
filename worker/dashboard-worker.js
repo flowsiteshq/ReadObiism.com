@@ -721,9 +721,21 @@ async function accountFromRequest(request, env) {
   return row || null;
 }
 
-// Login never requires a device transfer. Device registration occurs when
-// an authenticated reader opens an edition.
-async function accountDeviceTransferNotice() { return { deviceTransferRequired: false }; }
+// A successful account sign-in activates the browser that performed it. The
+// account-device module revokes the previous active device and its registered
+// sessions, while retaining the historical device row for support.
+async function accountDeviceTransferNotice(env, account, deviceToken, request, sessionToken = "") {
+  if (!account || !validDeviceToken(deviceToken)) return { deviceTransferRequired: false };
+  const purchase = await accountPurchase(env, account.email);
+  if (!purchase) return { deviceTransferRequired: false };
+  const registered = await registerReaderDevice(env, request, account, deviceToken);
+  if (registered.device && sessionToken) {
+    await env.OBI_DB.prepare(
+      "INSERT OR IGNORE INTO account_device_sessions(account_id,device_id,token_hash) VALUES (?,?,?)",
+    ).bind(account.id, registered.device.id, await hashDeviceToken(sessionToken)).run();
+  }
+  return { deviceTransferRequired: false };
+}
 
 function authCookie(token) {
   return `obiism_session=${encodeURIComponent(token)}; Max-Age=2592000; Path=/; Secure; HttpOnly; SameSite=Lax`;
@@ -935,7 +947,7 @@ async function loginAccount(request, env) {
       access: Boolean(purchase) && !verificationRequired,
       verificationRequired,
       sessionId: verificationRequired ? null : purchase?.checkout_session_id ?? null,
-      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
+      ...(await accountDeviceTransferNotice(env, account, body.device_token, request, token)),
       ...(usesBearerAuth(request) ? { token } : {}),
     },
     request,
@@ -1227,7 +1239,7 @@ async function googleLogin(request, env) {
       account: { email, email_verified: true },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
-      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
+      ...(await accountDeviceTransferNotice(env, account, body.device_token, request, token)),
       provider: "google",
       ...(usesBearerAuth(request) ? { token } : {}),
     },
@@ -1365,7 +1377,7 @@ async function loginPhoneAccount(request, env) {
       },
       access: Boolean(purchase),
       sessionId: purchase?.checkout_session_id ?? null,
-      ...(await accountDeviceTransferNotice(env, account, body.device_token)),
+      ...(await accountDeviceTransferNotice(env, account, body.device_token, request, token)),
       ...(usesBearerAuth(request) ? { token } : {}),
     },
     request,

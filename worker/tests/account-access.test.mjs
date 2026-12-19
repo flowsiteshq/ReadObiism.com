@@ -30,7 +30,7 @@ async function seed(db) {
 
 const jsonRequest = (url, method, body, headers = {}) => new Request(url, { method, headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 
-test('account owners read on multiple active devices and retain synced reader state', async () => {
+test('a new reader device moves account access and retains synced reader state', async () => {
   const db = database();
   const env = { OBI_DB: db };
   const sessionId = await seed(db);
@@ -45,26 +45,29 @@ test('account owners read on multiple active devices and retain synced reader st
   assert.equal((await firstClaim.json()).accountAccess, true);
   const saved = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/state', 'POST', { session_id: sessionId, device_token: firstToken, section_id: 'chapter-one', bookmark: true, note: 'Keep this.', progress: 0.42 }, { Cookie: cookie }), env);
   assert.equal(saved.status, 200, await saved.clone().text());
-  const secondClaim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: secondToken }, { Cookie: cookie }), env);
+  const login = await worker.fetch(jsonRequest('https://readobiism.com/api/account/login', 'POST', { email: 'owner@example.test', password: 'password-123', device_token: secondToken }, { Origin: 'https://readobiism.com' }), env);
+  assert.equal(login.status, 200, await login.clone().text());
+  const secondCookie = login.headers.get('set-cookie').split(';')[0];
+  const secondClaim = await worker.fetch(jsonRequest('https://readobiism.com/api/reader/claim', 'POST', { session_id: sessionId, device_token: secondToken }, { Cookie: secondCookie }), env);
   assert.equal(secondClaim.status, 200, await secondClaim.clone().text());
   assert.equal((await secondClaim.json()).accountAccess, true);
   const firstReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': firstToken } }), env);
-  assert.equal(firstReader.status, 200);
-  const secondReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  assert.equal(firstReader.status, 401);
+  const secondReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: secondCookie, 'x-obi-device-token': secondToken } }), env);
   assert.equal(secondReader.status, 200, await secondReader.clone().text());
-  const synced = await worker.fetch(new Request(`https://readobiism.com/api/reader/state?session_id=${sessionId}`, { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  const synced = await worker.fetch(new Request(`https://readobiism.com/api/reader/state?session_id=${sessionId}`, { headers: { Cookie: secondCookie, 'x-obi-device-token': secondToken } }), env);
   assert.equal(synced.status, 200);
   assert.equal((await synced.json()).last.progress, 0.42);
-  const devices = await worker.fetch(new Request('https://readobiism.com/api/account/devices', { headers: { Cookie: cookie, 'x-obi-device-token': secondToken } }), env);
+  const devices = await worker.fetch(new Request('https://readobiism.com/api/account/devices', { headers: { Cookie: secondCookie, 'x-obi-device-token': secondToken } }), env);
   assert.equal(devices.status, 200);
   const body = await devices.json();
   assert.equal(body.devices.length, 2);
   assert.equal(body.devices.filter((device) => device.current).length, 1);
-  assert.equal(body.devices.filter((device) => device.status === 'active').length, 2);
-  assert.equal(body.devices.filter((device) => device.status === 'revoked').length, 0);
+  assert.equal(body.devices.filter((device) => device.status === 'active').length, 1);
+  assert.equal(body.devices.filter((device) => device.status === 'revoked').length, 1);
 });
 
-test('a second-device login registers independently and revocation ends only its session', async () => {
+test('a second-device login moves access and revokes the previous reader', async () => {
   const db = database();
   const env = { OBI_DB: db };
   const sessionId = await seed(db);
@@ -82,20 +85,12 @@ test('a second-device login registers independently and revocation ends only its
   assert.equal(loginBody.deviceTransferRequired, false);
   const secondCookie = login.headers.get('set-cookie').split(';')[0];
 
-  const moved = await worker.fetch(jsonRequest('https://readobiism.com/api/account/devices', 'POST', { action: 'transfer', device_token: secondToken }, { Cookie: secondCookie, Origin: 'https://readobiism.com', 'x-obi-device-token': secondToken }), env);
-  assert.equal(moved.status, 200, await moved.clone().text());
-  assert.equal(db.raw.prepare('SELECT device_hash FROM reader_devices WHERE checkout_session_id=?').get(sessionId).device_hash.length, 64);
-
   const oldReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: firstCookie, 'x-obi-device-token': firstToken } }), env);
-  assert.equal(oldReader.status, 200);
+  assert.equal(oldReader.status, 401);
   const newReader = await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`, { headers: { Cookie: secondCookie, 'x-obi-device-token': secondToken } }), env);
   assert.equal(newReader.status, 200, await newReader.clone().text());
-  const devices = await worker.fetch(new Request('https://readobiism.com/api/account/devices',{headers:{Cookie:firstCookie,'x-obi-device-token':firstToken}}),env);
-  const other = (await devices.json()).devices.find(d=>!d.current);
-  const revoked=await worker.fetch(jsonRequest('https://readobiism.com/api/account/devices','POST',{device_id:other.id},{Cookie:firstCookie,Origin:'https://readobiism.com'}),env);
-  assert.equal(revoked.status,200);
-  const denied=await worker.fetch(new Request(`https://readobiism.com/api/reader?session_id=${sessionId}`,{headers:{Cookie:secondCookie,'x-obi-device-token':secondToken}}),env);
-  assert.equal(denied.status,401);
+  assert.equal(db.raw.prepare("SELECT count(*) AS count FROM account_devices WHERE account_id=(SELECT id FROM obi_accounts WHERE email='owner@example.test') AND status='active'").get().count, 1);
+  assert.equal(db.raw.prepare("SELECT count(*) AS count FROM account_devices WHERE account_id=(SELECT id FROM obi_accounts WHERE email='owner@example.test') AND status='revoked'").get().count, 1);
 });
 
 test('fresh browser restores paid access without a checkout and preferences follow the account', async () => {
