@@ -90,6 +90,7 @@
       let sessionId = params.get("session_id");
       let currentDeviceToken = "";
       let activeLicense = {};
+      let readerWatermarkEnabled = false;
       const readerState = new Map();
       const validSession = (value) => typeof value === "string" && /^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(value);
       // Keep the payment return reference in this tab for refresh/retry, then
@@ -188,10 +189,10 @@
         const contact = license.phone || license.email;
         const displayName = license.name || contact;
         const watermarkText = [displayName, license.reference, license.device].filter(Boolean).join(" · ");
-        const mark = contact
+        const mark = readerWatermarkEnabled && contact
           ? `<p class="license-mark" aria-hidden="true">LICENSED TO ${escape(displayName)}${license.reference ? ` · ${escape(license.reference)}` : ""}${license.device ? ` · ${escape(license.device)}` : ""}</p>`
           : "";
-        const licenseField = contact
+        const licenseField = readerWatermarkEnabled && contact
           ? `<div class="license-field" aria-hidden="true" data-license-watermark></div>`
           : "";
         const expiresText = license.expires_at ? new Date(license.expires_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
@@ -685,6 +686,13 @@
             return fail(body.error || "We could not load this protected edition.", reader.status === 403 || reader.status === 404);
           }
           const edition = await reader.json();
+          try {
+            const featuresResponse = await apiFetch("/api/features", { cache: "no-store" });
+            if (featuresResponse.ok) {
+              const featuresBody = await featuresResponse.json();
+              readerWatermarkEnabled = featuresBody?.features?.reader_watermark === true;
+            }
+          } catch { /* Keep the watermark hidden if feature settings are unavailable. */ }
           const loadSection = async (sectionId) => {
             const response = await apiFetch(`/api/reader?session_id=${encodeURIComponent(sessionId)}&section_id=${encodeURIComponent(sectionId)}`, { cache: "no-store", headers: { "x-obi-device-token": deviceToken } });
             const body = await response.json().catch(() => ({}));
@@ -696,4 +704,3 @@
       }
       start();
     })();
-  
