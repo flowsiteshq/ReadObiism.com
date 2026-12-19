@@ -7,6 +7,12 @@
   function selectAudience() { const one = audience.value === 'one'; $('newsletter-recipient-field').hidden = !one; recipient.required = one; }
   audience.addEventListener('change', selectAudience);
   async function load() {
+    const notice = document.querySelector('.notice span');
+    if (notice) notice.textContent = 'New journal stories are sent to reader accounts with a valid email by default. Readers can unsubscribe at any time from Account security or an email link.';
+    const audienceOption = document.querySelector('#newsletter-audience option[value="all"]');
+    if (audienceOption) audienceOption.textContent = 'All eligible readers';
+    const audienceDescription = document.querySelector('.newsletter-grid aside .panel-heading p');
+    if (audienceDescription) audienceDescription.textContent = 'Reader accounts with a valid email address who have not unsubscribed.';
     $('newsletter-history-status').textContent = 'Loading messages...';
     try {
       const response = await window.OBI_API.fetch('/api/admin/newsletters', { credentials: 'same-origin', cache: 'no-store' });

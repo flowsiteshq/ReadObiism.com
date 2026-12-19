@@ -5,7 +5,7 @@ const id = prefix => prefix + Array.from(crypto.getRandomValues(new Uint8Array(1
 const dailyLimit = env => { const value=Number(env.NEWSLETTER_DAILY_LIMIT); return Number.isInteger(value) && value>=1 && value<=10000 ? value : 40; };
 const validEmail = value => /^\S+@\S+\.\S+$/.test(value) && !/@phone\.obiism\.local$/i.test(value);
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store' } });
-const newsletterNotice = 'I want to receive OBI-ISM journal stories and newsletter emails. I can unsubscribe at any time.';
+const newsletterNotice = 'OBI-ISM reader updates are enabled by default. I can unsubscribe at any time.';
 
 export async function ensureNewsletterSchema(env) {
   if (schemaReady.has(env.OBI_DB)) return;
@@ -31,7 +31,7 @@ export async function newsletterPreferences(request, env, account) {
     const row = await db.prepare('SELECT consented_at,withdrawn_at FROM newsletter_consents WHERE email=?').bind(email).first();
     const blocked = await db.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(email).first();
     const verification = await db.prepare('SELECT email_verified FROM obi_accounts WHERE id=?').bind(account.id).first();
-    return json({ email, subscribed: Boolean(row && !row.withdrawn_at && !blocked), emailVerified: Number(verification?.email_verified) === 1 });
+    return json({ email, subscribed: Boolean(!row?.withdrawn_at && !blocked), emailVerified: Number(verification?.email_verified) === 1 });
   }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
   const originHeader = request.headers.get('origin');
@@ -42,8 +42,6 @@ export async function newsletterPreferences(request, env, account) {
   if (!body || typeof body !== 'object' || typeof body.subscribed !== 'boolean') return json({ error: 'Choose an email preference.' }, 400);
   const now = new Date().toISOString();
   if (body.subscribed) {
-    const verification = await db.prepare('SELECT email_verified FROM obi_accounts WHERE id=?').bind(account.id).first();
-    if (Number(verification?.email_verified) !== 1) return json({ error: 'Verify your email before subscribing to journal updates.', code: 'email_verification_required' }, 403);
     await db.batch([
       db.prepare('INSERT INTO newsletter_consents(email,notice,consented_at,withdrawn_at) VALUES (?,?,?,NULL) ON CONFLICT(email) DO UPDATE SET notice=excluded.notice,consented_at=excluded.consented_at,withdrawn_at=NULL').bind(email, newsletterNotice, now),
       db.prepare('DELETE FROM newsletter_unsubscribes WHERE email=?').bind(email),
@@ -65,9 +63,17 @@ export async function markJournalForNewsletter(env, postId, now) {
 
 async function queueRecipients(env, campaignId, onlyEmail, now, cutoff = now) {
   const where = onlyEmail ? " AND lower(trim(a.email))=?" : '';
-  const sql = "INSERT OR IGNORE INTO newsletter_deliveries(id,campaign_id,email,unsubscribe_token,status,created_at,next_attempt_at) SELECT 'mail_'||lower(hex(randomblob(16))),?,lower(trim(a.email)),lower(hex(randomblob(32))),'pending',?,? FROM obi_accounts a JOIN newsletter_consents c ON c.email=lower(trim(a.email)) WHERE a.created_at<=? AND c.consented_at<=? AND c.withdrawn_at IS NULL AND a.email LIKE '%_@_%._%' AND lower(a.email) NOT LIKE '%@phone.obiism.local' AND NOT EXISTS (SELECT 1 FROM newsletter_unsubscribes u WHERE u.email=lower(trim(a.email)))" + where;
-  const args = [campaignId,now,now,cutoff,cutoff]; if (onlyEmail) args.push(onlyEmail);
+  const sql = "INSERT OR IGNORE INTO newsletter_deliveries(id,campaign_id,email,unsubscribe_token,status,created_at,next_attempt_at) SELECT 'mail_'||lower(hex(randomblob(16))),?,lower(trim(a.email)),lower(hex(randomblob(32))),'pending',?,? FROM obi_accounts a WHERE a.created_at<=? AND a.email LIKE '%_@_%._%' AND lower(a.email) NOT LIKE '%@phone.obiism.local' AND NOT EXISTS (SELECT 1 FROM newsletter_unsubscribes u WHERE u.email=lower(trim(a.email))) AND NOT EXISTS (SELECT 1 FROM newsletter_consents c WHERE c.email=lower(trim(a.email)) AND c.withdrawn_at IS NOT NULL)" + where;
+  const args = [campaignId,now,now,cutoff]; if (onlyEmail) args.push(onlyEmail);
   return env.OBI_DB.prepare(sql).bind(...args).run();
+}
+
+async function backfillQueuedJournalRecipients(env, now) {
+  const rows = await env.OBI_DB.prepare(
+    "SELECT c.id,c.created_at FROM newsletter_campaigns c WHERE c.kind='journal' AND NOT EXISTS (SELECT 1 FROM newsletter_deliveries d WHERE d.campaign_id=c.id) ORDER BY c.created_at LIMIT 20",
+  ).bind().all();
+  for (const row of rows.results || []) await queueRecipients(env, row.id, '', now, row.created_at);
+  return (rows.results || []).length;
 }
 
 export async function queueDueJournalPosts(env, now = new Date().toISOString()) {
@@ -90,7 +96,7 @@ export async function adminNewsletters(request, env, admin) {
   await ensureNewsletterSchema(env);
   const db=env.OBI_DB;
   if (request.method === 'GET') {
-    const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM obi_accounts a JOIN newsletter_consents c ON c.email=lower(trim(a.email)) WHERE c.withdrawn_at IS NULL AND a.email LIKE '%_@_%._%' AND lower(a.email) NOT LIKE '%@phone.obiism.local' AND NOT EXISTS (SELECT 1 FROM newsletter_unsubscribes u WHERE u.email=lower(trim(a.email)))) AS readers,(SELECT COUNT(*) FROM newsletter_unsubscribes) AS unsubscribed").first();
+    const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM obi_accounts a WHERE a.email LIKE '%_@_%._%' AND lower(a.email) NOT LIKE '%@phone.obiism.local' AND NOT EXISTS (SELECT 1 FROM newsletter_unsubscribes u WHERE u.email=lower(trim(a.email))) AND NOT EXISTS (SELECT 1 FROM newsletter_consents c WHERE c.email=lower(trim(a.email)) AND c.withdrawn_at IS NOT NULL)) AS readers,(SELECT COUNT(*) FROM newsletter_unsubscribes) AS unsubscribed").first();
     const rows = await db.prepare("SELECT c.id,c.kind,c.audience,c.subject,c.created_at,COUNT(d.id) AS recipients,SUM(CASE WHEN d.status='sent' THEN 1 ELSE 0 END) AS sent,SUM(CASE WHEN d.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN d.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN d.status='needs_review' THEN 1 ELSE 0 END) AS needs_review,SUM(CASE WHEN d.status IN ('failed','needs_review') THEN 1 ELSE 0 END) AS attention FROM newsletter_campaigns c LEFT JOIN newsletter_deliveries d ON d.campaign_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 50").all();
     return json({configured:Boolean(env.RESEND_API_KEY?.startsWith('re_') && (env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)),readers:Number(stats?.readers||0),unsubscribed:Number(stats?.unsubscribed||0),dailyLimit:dailyLimit(env),campaigns:rows.results||[]});
   }
@@ -113,7 +119,7 @@ export async function adminNewsletters(request, env, admin) {
     const user=await db.prepare('SELECT id FROM obi_accounts WHERE lower(email)=?').bind(email).first();
     if (!user) return json({error:'No reader account was found for that email.'},404);
     if (await db.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(email).first()) return json({error:'This reader has unsubscribed from these emails.'},422);
-    if (!await db.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NULL').bind(email).first()) return json({error:'This reader has not opted in to newsletter emails.'},422);
+    if (await db.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL').bind(email).first()) return json({error:'This reader has unsubscribed from these emails.'},422);
   }
   const requestId=String(body.requestId||'');
   if (!/^[a-f0-9]{32}$/.test(requestId)) return json({error:'Please refresh the page and try again.'},400);
@@ -145,6 +151,7 @@ export async function newsletterUnsubscribe(request, env) {
 export async function processNewsletterQueue(env, options = {}) {
   await ensureNewsletterSchema(env);
   await queueDueJournalPosts(env);
+  await backfillQueuedJournalRecipients(env, new Date().toISOString());
   const sender=env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL;
   if (!env.RESEND_API_KEY?.startsWith('re_') || !sender) return {sent:0,configured:false};
   let sent=0;
@@ -163,14 +170,13 @@ export async function processNewsletterQueue(env, options = {}) {
     if (!validEmail(job.email)) { await finish('skipped','Invalid reader email.',null,null,null); continue; }
     const unsub=await env.OBI_DB.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(job.email).first();
     if (unsub) { await finish('skipped','Unsubscribed',null,null,null); continue; }
-    const consent=await env.OBI_DB.prepare('SELECT email,consented_at FROM newsletter_consents WHERE email=? AND withdrawn_at IS NULL').bind(job.email).first();
-    if (!consent) { await finish('skipped','Newsletter consent not recorded.',null,null,null); continue; }
+    const withdrawn=await env.OBI_DB.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL').bind(job.email).first();
+    if (withdrawn) { await finish('skipped','Unsubscribed',null,null,null); continue; }
     const reader=await env.OBI_DB.prepare('SELECT id FROM obi_accounts WHERE lower(trim(email))=?').bind(job.email).first();
     if (!reader) { await finish('skipped','Reader account no longer exists.',null,null,null); continue; }
     if (job.uncertain_at && acquired.getTime()-Date.parse(job.uncertain_at)>=23*3600000) { await finish('needs_review','Previous delivery result could not be confirmed.',null,job.uncertain_at,null); continue; }
     const campaign=await env.OBI_DB.prepare('SELECT subject,message,link,kind,post_id,created_at FROM newsletter_campaigns WHERE id=?').bind(job.campaign_id).first();
     if (!campaign) { await finish('failed','Campaign not found.',null,null,null); continue; }
-    if (consent.consented_at > campaign.created_at) { await finish('skipped','Consent was given after this message was queued.',null,null,null); continue; }
     if (campaign.kind==='journal') { const post=await env.OBI_DB.prepare("SELECT id FROM blog_posts WHERE id=? AND status='published' AND published_at<=?").bind(campaign.post_id,acquiredIso).first(); if(!post) { await finish('skipped','Story is no longer public.',null,null,null); continue; } }
     const unsubscribe=origin+'/api/newsletter/unsubscribe?token='+job.unsubscribe_token;
     const link=campaign.link||'';

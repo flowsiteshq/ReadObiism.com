@@ -59,28 +59,26 @@ test('a newly published story queues a newsletter without backfilling older stor
  const {db,env}=setup();await adminBlog(request('/api/admin/blog'),env);db.raw.prepare("INSERT INTO blog_posts(id,slug,title,excerpt,body,author,status,created_at,updated_at,published_at) VALUES ('blog_aaaaaaaaaaaaaaaaaaaaaaaa','old-story','Old story','Old','Text','OBI-ISM','published','2026-01-01','2026-01-01','2026-01-01')").run();await adminBlog(post('/api/admin/blog',{title:'New story',slug:'new-story',excerpt:'Fresh ideas',body:'Text',author:'OBI-ISM',status:'published'}),env);
  let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'accepted'})};try{await processNewsletterQueue(env);assert.equal(calls,2);assert.equal(db.raw.prepare('SELECT count(*) n FROM newsletter_campaigns').get().n,1)}finally{globalThis.fetch=old}
 });
-test('newsletter messages require an explicit verified-email opt-in and respect later withdrawal',async()=>{
+test('newsletter messages default to all valid readers and respect withdrawal',async()=>{
  const {db,env}=setup();db.raw.exec('DELETE FROM newsletter_consents');
  const body={requestId:'9'.repeat(32),audience:'all',subject:'Update',message:'Story'};
- let result=await adminNewsletters(post('/api/admin/newsletters',body),env,admin);assert.equal((await result.json()).queued,0);
+ let result=await adminNewsletters(post('/api/admin/newsletters',body),env,admin);assert.equal((await result.json()).queued,2);
  assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true},'https://attacker.test'),env,null)).status,401);
  db.raw.prepare('UPDATE obi_accounts SET email_verified=0 WHERE id=?').run('a');
  const account={id:'a',email:'one@example.test'};
  const forged=request('/api/account/newsletter',{method:'POST',headers:{origin:'https://attacker.test','content-type':'application/json'},body:JSON.stringify({subscribed:true})});
  assert.equal((await newsletterPreferences(forged,env,account)).status,403);
- assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true}),env,account)).status,403);
- db.raw.prepare('UPDATE obi_accounts SET email_verified=1 WHERE id=?').run('a');
  assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:true}),env,account)).status,200);
- const later={...body,requestId:'a'.repeat(32)};result=await adminNewsletters(post('/api/admin/newsletters',later),env,admin);assert.equal((await result.json()).queued,1);
+ const current=await newsletterPreferences(request('/api/account/newsletter'),env,account);assert.equal((await current.json()).subscribed,true);
  assert.equal((await newsletterPreferences(post('/api/account/newsletter',{subscribed:false}),env,account)).status,200);
- let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'ok'})};
- try{await processNewsletterQueue(env);assert.equal(calls,0);assert.equal(db.raw.prepare("SELECT status FROM newsletter_deliveries WHERE campaign_id=?").get('msg_'+later.requestId).status,'skipped')}finally{globalThis.fetch=old}
+ const later={...body,requestId:'a'.repeat(32)};result=await adminNewsletters(post('/api/admin/newsletters',later),env,admin);assert.equal((await result.json()).queued,1);
+ const withdrawn=await newsletterPreferences(request('/api/account/newsletter'),env,account);assert.equal((await withdrawn.json()).subscribed,false);
 });
-test('a later opt-in cannot reactivate a previously queued newsletter',async()=>{
+test('a later unsubscribe suppresses a previously queued newsletter',async()=>{
  const {db,env}=setup();
  const body={requestId:'b'.repeat(32),audience:'one',email:'one@example.test',subject:'Old news',message:'Old story'};
  assert.equal((await adminNewsletters(post('/api/admin/newsletters',body),env,admin)).status,201);
- db.raw.prepare("UPDATE newsletter_consents SET consented_at='2099-01-01T00:00:00.000Z' WHERE email=?").run('one@example.test');
+ db.raw.prepare("INSERT OR REPLACE INTO newsletter_unsubscribes(email,unsubscribed_at) VALUES (?,?)").run('one@example.test','2026-12-01T00:00:00.000Z');
  let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;return Response.json({id:'ok'})};
  try{await processNewsletterQueue(env);assert.equal(calls,0);assert.equal(db.raw.prepare('SELECT status FROM newsletter_deliveries').get().status,'skipped')}finally{globalThis.fetch=old}
 });
