@@ -346,6 +346,7 @@ html{scroll-behavior:smooth}
 .sales-promotion{display:inline-flex;max-width:100%;margin:14px 0 0;padding:9px 12px;border:1px solid rgba(231,198,106,.55);border-radius:999px;background:rgba(7,24,17,.46);color:#f4e5b4;font:700 11px/1.4 Arial,sans-serif;letter-spacing:.04em}
 .sales-promotion strong{color:#fff;text-transform:uppercase}
 .sales-promotion b{color:#fff}
+.sales-promotion-time{padding-left:8px;border-left:1px solid rgba(231,198,106,.45);font-variant-numeric:tabular-nums;color:#fff}
 .sales-hero .sales-actions{margin-top:20px}
 .sales-hero .sales-secondary{color:#f3efe6}
 .sales-positioning,.sales-author,.sales-application,.sales-page .edition{background:var(--sales-soft);color:var(--sales-ink)}

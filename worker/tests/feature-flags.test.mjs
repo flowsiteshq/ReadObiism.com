@@ -50,6 +50,7 @@ test('feature flags default device transfers off and can be toggled by an admin'
   const before = await publicBefore.json();
   assert.equal(before.features.device_transfer, false);
   assert.equal(before.features.annual_subscription, false);
+  assert.equal(before.features.reader_watermark, false);
   assert.equal(before.features.bulk_purchase, true);
 
   const login = await worker.fetch(request('/api/admin/login', {

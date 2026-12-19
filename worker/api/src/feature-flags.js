@@ -11,6 +11,7 @@ export const FEATURE_DEFINITIONS = [
   { key: 'google_signin', label: 'Google sign-in', description: 'Show and accept Google account sign-in.' },
   { key: 'phone_signin', label: 'Phone sign-up / sign-in', description: 'Allow phone number and password accounts.' },
   { key: 'reader_feedback', label: 'Reader feedback', description: 'Allow active readers to submit ratings and comments.' },
+  { key: 'reader_watermark', label: 'Reader watermark', description: 'Show the licensed-copy watermark inside the protected reader.' },
 ];
 
 const DEFAULTS = Object.fromEntries(FEATURE_DEFINITIONS.map((feature) => [feature.key, true]));
@@ -19,6 +20,9 @@ const DEFAULTS = Object.fromEntries(FEATURE_DEFINITIONS.map((feature) => [featur
 // from the admin feature panel without a deploy.
 DEFAULTS.device_transfer = false;
 DEFAULTS.annual_subscription = false;
+// Keep the visible watermark off until the administrator explicitly enables it.
+// The account licence card and forensic text watermark remain separate controls.
+DEFAULTS.reader_watermark = false;
 
 const ensured = new WeakSet();
 
