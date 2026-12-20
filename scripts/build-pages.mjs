@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -59,6 +59,34 @@ for (const dir of directories) {
   if (!existsSync(source)) continue;
   cpSync(source, join(output, dir), { recursive: true, dereference: false, filter: sourcePath => !denied(relative(root, sourcePath)) });
 }
+// Keep public navigation canonical in the published HTML itself. This avoids
+// exposing legacy .html URLs before client-side cleanup runs.
+const publicLinkAliases = new Map([
+  ['/index.html', '/'], ['/sales.html', '/sales'], ['/guide.html', '/guide'],
+  ['/login.html', '/login'], ['/reader.html', '/reader'], ['/redeem.html', '/redeem'],
+  ['/gift-confirmation.html', '/gift-confirmation'], ['/bulk.html', '/bulk'],
+  ['/bulk-redeem.html', '/bulk-redeem'], ['/bulk-confirmation.html', '/bulk-confirmation'],
+  ['/verify-email.html', '/verify-email'], ['/terms.html', '/terms'],
+  ['/privacy.html', '/privacy'], ['/refund.html', '/refund'],
+  ['/delete-account.html', '/delete-account'], ['/checkout.html', '/checkout'],
+  ['/preview.html', '/preview'], ['/blog.html', '/blog'], ['/devices.html', '/devices'],
+  ['/security.html', '/security'], ['/forgot-password.html', '/forgot-password'],
+  ['/guide-unsubscribe.html', '/guide-unsubscribe'], ['/404.html', '/404'],
+]);
+function canonicalizePublishedHtml(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const full = join(directory, entry.name);
+    if (entry.isDirectory()) {
+      canonicalizePublishedHtml(full);
+      continue;
+    }
+    if (extname(entry.name).toLowerCase() !== '.html') continue;
+    let html = readFileSync(full, 'utf8');
+    for (const [legacy, clean] of publicLinkAliases) html = html.split(`href="${legacy}`).join(`href="${clean}`);
+    writeFileSync(full, html);
+  }
+}
+canonicalizePublishedHtml(output);
 // GitHub Pages serves nested clean paths from a directory index. The Cloudflare
 // clean-URL rewrite covers top-level files only, so publish /admin/leads as an
 // index alias while keeping admin/leads.html available as the source page.
