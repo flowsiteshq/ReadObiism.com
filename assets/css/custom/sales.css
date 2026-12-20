@@ -332,7 +332,7 @@ html{scroll-behavior:smooth}
   color:var(--sales-ink);
 }
 .sales-header,.sales-footer,.sales-hero,.sales-quote,.sales-final{
-  background:linear-gradient(180deg,#163c2d 0%,#102a20 100%);
+  background:linear-gradient(108deg,#061a12 0%,#0b2a1f 38%,#174330 72%,#21533a 100%);
 }
 .sales-header{border-bottom:1px solid rgba(231,198,106,.18)}
 .sales-brand span,.sales-hero .sales-eyebrow,.sales-quote .sales-eyebrow,.sales-final .sales-eyebrow{color:var(--sales-gold)}
