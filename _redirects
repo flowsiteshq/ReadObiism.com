@@ -17,6 +17,13 @@
 /privacy.html /privacy
 /refund.html /refund
 /delete-account.html /delete-account
+/checkout.html /checkout
+/preview.html /preview
+/blog.html /blog
+/devices.html /devices
+/security.html /security
+/forgot-password.html /forgot-password
+/guide-unsubscribe.html /guide-unsubscribe
 /404.html /404
 
 # Serve the clean URL without changing the browser address.
@@ -34,5 +41,12 @@
 /privacy /privacy.html 200
 /refund /refund.html 200
 /delete-account /delete-account.html 200
+/checkout /checkout.html 200
+/preview /preview.html 200
+/blog /blog.html 200
+/devices /devices.html 200
+/security /security.html 200
+/forgot-password /forgot-password.html 200
+/guide-unsubscribe /guide-unsubscribe.html 200
 /admin/leads /admin/leads.html 200
 /404 /404.html 200

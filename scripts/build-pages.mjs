@@ -68,6 +68,16 @@ if (existsSync(adminLeadsPage)) {
   mkdirSync(adminLeadsDirectory, { recursive: true });
   copyFileSync(adminLeadsPage, join(adminLeadsDirectory, 'index.html'));
 }
+// Publish directory aliases for public clean URLs on hosts that do not process
+// _redirects (including GitHub Pages).
+const cleanAliases = ['sales', 'guide', 'login', 'reader', 'redeem', 'gift-confirmation', 'bulk', 'bulk-redeem', 'bulk-confirmation', 'verify-email', 'terms', 'privacy', 'refund', 'delete-account', 'checkout', 'preview', 'blog', 'devices', 'security', 'forgot-password', 'guide-unsubscribe'];
+for (const name of cleanAliases) {
+  const source = join(output, `${name}.html`);
+  if (!existsSync(source)) continue;
+  const directory = join(output, name);
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(source, join(directory, 'index.html'));
+}
 // Fail closed if a development file, sample document, or source-only asset
 // slips into the publish directory again.
 const leaked = [];
