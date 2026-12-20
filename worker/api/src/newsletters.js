@@ -2,7 +2,7 @@ import { newsletterEmail } from './email-templates.js';
 const origin = 'https://readobiism.com';
 const schemaReady = new WeakSet();
 const id = prefix => prefix + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-const dailyLimit = env => { const value=Number(env.NEWSLETTER_DAILY_LIMIT); return Number.isInteger(value) && value>=1 && value<=10000 ? value : 40; };
+const dailyLimit = env => { const value=Number(env.NEWSLETTER_DAILY_LIMIT); return Number.isInteger(value) && value>=1 && value<=10000 ? value : 100; };
 const validEmail = value => /^\S+@\S+\.\S+$/.test(value) && !/@phone\.obiism\.local$/i.test(value);
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store' } });
 const newsletterNotice = 'OBI-ISM reader updates are enabled by default. I can unsubscribe at any time.';
@@ -98,12 +98,20 @@ export async function adminNewsletters(request, env, admin) {
   if (request.method === 'GET') {
     const stats = await db.prepare("SELECT (SELECT COUNT(*) FROM obi_accounts a WHERE a.email LIKE '%_@_%._%' AND lower(a.email) NOT LIKE '%@phone.obiism.local' AND NOT EXISTS (SELECT 1 FROM newsletter_unsubscribes u WHERE u.email=lower(trim(a.email))) AND NOT EXISTS (SELECT 1 FROM newsletter_consents c WHERE c.email=lower(trim(a.email)) AND c.withdrawn_at IS NOT NULL)) AS readers,(SELECT COUNT(*) FROM newsletter_unsubscribes) AS unsubscribed").first();
     const rows = await db.prepare("SELECT c.id,c.kind,c.audience,c.subject,c.created_at,COUNT(d.id) AS recipients,SUM(CASE WHEN d.status='sent' THEN 1 ELSE 0 END) AS sent,SUM(CASE WHEN d.status='pending' THEN 1 ELSE 0 END) AS pending,SUM(CASE WHEN d.status='failed' THEN 1 ELSE 0 END) AS failed,SUM(CASE WHEN d.status='needs_review' THEN 1 ELSE 0 END) AS needs_review,SUM(CASE WHEN d.status IN ('failed','needs_review') THEN 1 ELSE 0 END) AS attention FROM newsletter_campaigns c LEFT JOIN newsletter_deliveries d ON d.campaign_id=c.id GROUP BY c.id ORDER BY c.created_at DESC LIMIT 50").all();
-    return json({configured:Boolean(env.RESEND_API_KEY?.startsWith('re_') && (env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)),readers:Number(stats?.readers||0),unsubscribed:Number(stats?.unsubscribed||0),dailyLimit:dailyLimit(env),campaigns:rows.results||[]});
+    const limit=dailyLimit(env), today=new Date().toISOString().slice(0,10);
+    const sentToday=await db.prepare("SELECT COUNT(*) AS n FROM newsletter_deliveries WHERE status='sent' AND substr(sent_at,1,10)=?").bind(today).first();
+    const dailySent=Number(sentToday?.n||0);
+    return json({configured:Boolean(env.RESEND_API_KEY?.startsWith('re_') && (env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)),readers:Number(stats?.readers||0),unsubscribed:Number(stats?.unsubscribed||0),dailyLimit:limit,dailySent,dailyRemaining:Math.max(0,limit-dailySent),nextSendAt:new Date(Date.parse(today+'T00:00:00.000Z')+86400000).toISOString(),campaigns:rows.results||[]});
   }
   if (request.method !== 'POST') return json({error:'Method not allowed.'},405);
   if (request.headers.get('origin') !== new URL(request.url).origin || !(request.headers.get('content-type')||'').toLowerCase().startsWith('application/json')) return json({error:'Request not allowed.'},403);
   const body=await request.json().catch(()=>null);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return json({error:'Invalid request.'},400);
+  if (body.action==='process_pending') {
+    if (!env.RESEND_API_KEY?.startsWith('re_') || !(env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)) return json({error:'Email sending is not configured. Set a verified sender and Resend key in the Worker.'},503);
+    const result=await processNewsletterQueue(env,{max:10});
+    return json({ok:true,...result});
+  }
   if (body.action==='retry_failed') {
     const campaignId=String(body.campaignId||'');
     if (!/^(?:msg_[a-f0-9]{32}|journal_blog_[a-f0-9]{24})$/.test(campaignId)) return json({error:'Invalid message.'},400);

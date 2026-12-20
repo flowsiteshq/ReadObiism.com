@@ -37,6 +37,11 @@ test('daily newsletter limit leaves remaining mail queued',async()=>{
  const {db,env}=setup();env.NEWSLETTER_DAILY_LIMIT='1';const body={requestId:'5'.repeat(32),audience:'all',subject:'Hello',message:'Note'};await adminNewsletters(post('/api/admin/newsletters',body),env,admin);
  const old=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({id:'test_mail'})};try{await processNewsletterQueue(env);await processNewsletterQueue(env);assert.equal(calls,1);assert.equal(db.raw.prepare("SELECT count(*) n FROM newsletter_deliveries WHERE status='pending'").get().n,1)}finally{globalThis.fetch=old}
 });
+test('admin can process a pending batch and see the daily send window',async()=>{
+ const {env}=setup(),body={requestId:'5'.repeat(32),audience:'all',subject:'Hello',message:'Note'};await adminNewsletters(post('/api/admin/newsletters',body),env,admin);
+ const old=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({id:'manual_'+calls})};
+ try { const processed=await adminNewsletters(post('/api/admin/newsletters',{action:'process_pending'}),env,admin);assert.equal(processed.status,200);assert.equal((await processed.json()).sent,2);const view=await adminNewsletters(request('/api/admin/newsletters'),env,admin);const data=await view.json();assert.equal(data.dailySent,2);assert.equal(data.dailyRemaining,98); } finally { globalThis.fetch=old; }
+});
 test('failed deliveries can be retried without retrying uncertain deliveries',async()=>{
  const {db,env}=setup(),body={requestId:'6'.repeat(32),audience:'all',subject:'Hello',message:'Note'};const created=await adminNewsletters(post('/api/admin/newsletters',body),env,admin);const campaign=(await created.json()).id;
  db.raw.prepare("UPDATE newsletter_deliveries SET status='failed' WHERE email='one@example.test'").run();db.raw.prepare("UPDATE newsletter_deliveries SET status='needs_review' WHERE email='two@example.test'").run();

@@ -61,7 +61,7 @@ test('sales checkout is the existing checkout and authentication return is restr
   assert.ok(sales.includes('id="sales-sticky-bar"'), 'Sales page should include sticky mobile CTA bar');
   assert.ok(sales.includes('id="sales-hero-price"') && sales.includes('id="sales-final-price"'));
   assert.equal((sales.match(/<details><summary>/g) || []).length, 3, 'FAQ should disclose device and purchase details on demand');
-  assert.match(sales, /What can Peter Obi's life teach you about success\?/);
+  assert.match(sales, /What can Peter Obi's life teach you about(?:\s|<[^>]+>)*success\?/);
   assert.match(sales, /A LIFE OBSERVED\. PRINCIPLES EXAMINED\. LESSONS TO APPLY\./);
   assert.ok(!sales.includes('checkout-account-hint'), 'Guest checkout should not claim an account is required');
   assert.ok(sales.includes('id="signed-in-note" hidden'), 'Anonymous visitors must not see an account note');
