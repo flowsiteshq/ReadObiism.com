@@ -24,6 +24,15 @@
 /security.html /security
 /forgot-password.html /forgot-password
 /guide-unsubscribe.html /guide-unsubscribe
+/admin/login.html /admin/login
+/admin/analytics.html /admin/analytics
+/admin/ad-tracking.html /admin/ad-tracking
+/admin/reporting.html /admin/reporting
+/admin/blog.html /admin/blog
+/admin/testimonials.html /admin/testimonials
+/admin/newsletters.html /admin/newsletters
+/admin/guide-contacts.html /admin/guide-contacts
+/admin/leads.html /admin/leads
 /404.html /404
 
 # Serve the clean URL without changing the browser address.
@@ -48,5 +57,13 @@
 /security /security.html 200
 /forgot-password /forgot-password.html 200
 /guide-unsubscribe /guide-unsubscribe.html 200
+/admin/login /admin/login.html 200
+/admin/analytics /admin/analytics.html 200
+/admin/ad-tracking /admin/ad-tracking.html 200
+/admin/reporting /admin/reporting.html 200
+/admin/blog /admin/blog.html 200
+/admin/testimonials /admin/testimonials.html 200
+/admin/newsletters /admin/newsletters.html 200
+/admin/guide-contacts /admin/guide-contacts.html 200
 /admin/leads /admin/leads.html 200
 /404 /404.html 200

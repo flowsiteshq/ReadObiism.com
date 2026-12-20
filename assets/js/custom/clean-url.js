@@ -23,6 +23,11 @@
     ["/preview.html", "/preview"], ["/blog.html", "/blog"], ["/devices.html", "/devices"],
     ["/security.html", "/security"], ["/forgot-password.html", "/forgot-password"],
     ["/guide-unsubscribe.html", "/guide-unsubscribe"], ["/404.html", "/404"],
+    ["/admin/login.html", "/admin/login"], ["/admin/analytics.html", "/admin/analytics"],
+    ["/admin/ad-tracking.html", "/admin/ad-tracking"], ["/admin/reporting.html", "/admin/reporting"],
+    ["/admin/blog.html", "/admin/blog"], ["/admin/testimonials.html", "/admin/testimonials"],
+    ["/admin/newsletters.html", "/admin/newsletters"], ["/admin/guide-contacts.html", "/admin/guide-contacts"],
+    ["/admin/leads.html", "/admin/leads"],
   ]);
   document.querySelectorAll("a[href]").forEach((anchor) => {
     const href = anchor.getAttribute("href");
