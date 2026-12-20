@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const output = join(root, '.pages-output');
 const directories = ['assets', 'admin', 'auth', 'dashboard'];
-const rootExtensions = new Set(['.html', '.ico', '.png', '.svg', '.webp', '.jpg', '.jpeg', '.json', '.webmanifest', '.txt']);
+const rootExtensions = new Set(['.html', '.xml', '.ico', '.png', '.svg', '.webp', '.jpg', '.jpeg', '.json', '.webmanifest', '.txt']);
 const forbidden = /(?:^\.|\.map$|\.(?:php|sql|sqlite|db|pem|key|p12|pfx|log|bak|md|markdown|doc|docx|pdf|scss|sass|less|zip|gz|tgz|tar)$)/i;
 const forbiddenNames = new Set(['package.json', 'package-lock.json', 'bower.json', 'composer.json', 'yarn.lock', 'railway.json']);
 // These are development sources, sample files, or unused media, not website
@@ -88,6 +88,11 @@ function canonicalizePublishedHtml(directory) {
     if (extname(entry.name).toLowerCase() !== '.html') continue;
     let html = readFileSync(full, 'utf8');
     for (const [legacy, clean] of publicLinkAliases) html = html.split(`href="${legacy}`).join(`href="${clean}`);
+    html = html.replaceAll('https://readobiism.com/blog.html', 'https://readobiism.com/blog');
+    if (entry.name === 'blog.html') {
+      html = html.replace('<title>Journal | OBI-ISM</title>', '<title>OBI-ISM Journal | Peter Obi, Character, Leadership and Service</title>');
+      html = html.replace('Explore stories and ideas on character, leadership and service in the OBI-ISM journal.', 'Explore Peter Obi, character, leadership and service through the OBI-ISM journal.');
+    }
     writeFileSync(full, html);
   }
 }
