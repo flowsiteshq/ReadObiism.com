@@ -2,6 +2,13 @@
   const $ = id => document.getElementById(id);
   const form = $('newsletter-form'), audience = $('newsletter-audience'), recipient = $('newsletter-recipient');
   const status = $('newsletter-message-status'), submit = $('newsletter-send');
+  const refresh = $('newsletter-refresh');
+  const processButton = document.createElement('button');
+  processButton.type = 'button';
+  processButton.className = 'outline-button';
+  processButton.textContent = 'Process pending';
+  processButton.title = 'Send the next pending batch now';
+  refresh.insertAdjacentElement('afterend', processButton);
   const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   let requestId = makeId();
   function selectAudience() { const one = audience.value === 'one'; $('newsletter-recipient-field').hidden = !one; recipient.required = one; }
@@ -21,8 +28,15 @@
       if (!response.ok) throw new Error(data.error || 'Could not load newsletters.');
       $('newsletter-readers').textContent = Number(data.readers || 0).toLocaleString();
       $('newsletter-unsubscribed').textContent = Number(data.unsubscribed || 0).toLocaleString();
-      $('newsletter-configuration').textContent = data.configured ? 'Email sender configured. Up to ' + data.dailyLimit + ' newsletter emails are sent each day (UTC); the rest stay queued.' : 'Email sender is not configured. Set the Resend key and a verified sender in Cloudflare.';
+      if (data.configured) {
+        const remaining = Number(data.dailyRemaining || 0);
+        const next = data.nextSendAt ? new Date(data.nextSendAt).toLocaleString(undefined, { timeZone:'UTC' }) + ' UTC' : 'the next UTC day';
+        $('newsletter-configuration').textContent = remaining > 0
+          ? 'Email sender configured. ' + data.dailySent + ' of ' + data.dailyLimit + ' daily sends used; pending messages can continue now.'
+          : 'Daily send limit reached (' + data.dailyLimit + '). Pending messages resume ' + next + ' UTC.';
+      } else $('newsletter-configuration').textContent = 'Email sender is not configured. Set the Resend key and a verified sender in Cloudflare.';
       submit.disabled = !data.configured;
+      processButton.disabled = !data.configured;
       try { const pending=JSON.parse(sessionStorage.getItem('obi-ism.pending-newsletter-request')||'null'); const match=(data.campaigns||[]).find(item=>item.id==='msg_'+pending?.id); if (match && Number(match.recipients)>0) { sessionStorage.removeItem('obi-ism.pending-newsletter-request'); status.textContent='Your previous message was queued; see Recent messages below.'; } } catch {}
       const table = $('newsletter-history'); table.replaceChildren();
       for (const item of data.campaigns || []) {
@@ -37,7 +51,20 @@
       $('newsletter-history-status').textContent = data.campaigns?.length ? '' : 'No messages have been queued yet.';
     } catch (error) { $('newsletter-history-status').textContent = error.message || 'Could not load newsletters.'; }
   }
-  $('newsletter-refresh').addEventListener('click', load);
+  refresh.addEventListener('click', load);
+  processButton.addEventListener('click', async () => {
+    processButton.disabled = true;
+    status.textContent = 'Processing pending emails...';
+    try {
+      const response = await window.OBI_API.fetch('/api/admin/newsletters', { method:'POST', credentials:'same-origin', headers:{'content-type':'application/json'}, body:JSON.stringify({action:'process_pending'}) });
+      if (response.status === 401) { location.replace('/admin/login.html'); return; }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw Error(result.error || 'Could not process pending emails.');
+      status.textContent = result.sent ? 'Accepted ' + result.sent + ' pending email' + (result.sent === 1 ? '' : 's') + ' for delivery.' : 'No pending emails were sent in this batch.';
+      await load();
+    } catch (error) { status.textContent = error.message || 'Could not process pending emails.'; }
+    finally { processButton.disabled = false; }
+  });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true; status.textContent = 'Queuing your message...';
