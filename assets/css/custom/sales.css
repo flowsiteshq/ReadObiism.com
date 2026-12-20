@@ -383,3 +383,38 @@ html{scroll-behavior:smooth}
   .sales-start-actions{justify-content:flex-start;align-items:flex-start;flex-direction:column}
   .sales-start-actions .sales-primary{width:100%;max-width:420px}
 }
+
+/* Final conversion overrides: no bordered promotion pill and no repeated sales blocks. */
+.sales-page .sales-positioning,
+.sales-page .sales-start-here,
+.sales-page .sales-observations,
+.sales-page .sales-central-question,
+.sales-page .sales-section[aria-labelledby="success-title"],
+.sales-page .sales-author,
+.sales-page .sales-application,
+.sales-page .sales-reader-showcase,
+.sales-page .sales-who,
+.sales-page .sales-guide,
+.sales-page .sales-faq,
+.sales-page .sales-final{display:none!important}
+.sales-page .sales-promotion{display:flex;max-width:max-content;margin:10px 0 0;padding:0;border:0;border-radius:0;background:transparent}
+.sales-page .sales-promotion-time{display:none}
+.sales-benefits{padding:64px 0;background:#edf3ee;color:var(--sales-ink);border-bottom:1px solid var(--sales-line)}
+.sales-benefits h2{max-width:660px;margin:12px 0 28px;font:clamp(34px,4.5vw,54px)/1.08 Georgia,serif;letter-spacing:-.035em}
+.sales-benefit-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 18px}
+.sales-benefit-grid article{padding:18px 20px;background:#fbfdfb;border:1px solid #d3ddd5;border-radius:8px}
+.sales-benefit-grid span{color:#2f6a4f;font:800 11px/1 Arial,sans-serif;letter-spacing:.12em}
+.sales-benefit-grid h3{margin:10px 0 6px;color:#183128;font:700 21px/1.2 Georgia,serif}
+.sales-benefit-grid p{margin:0;color:#4d5a52;font-size:15px;line-height:1.55}
+.sales-benefits-cta,.sales-testimonials-cta{margin-top:28px}
+.sales-testimonials{background:#f7f1e4;color:var(--sales-ink)}
+.sales-testimonials .wrap{max-width:1120px}
+.sales-testimonials h2{color:var(--sales-ink)}
+.sales-testimonials-intro{max-width:620px;color:var(--sales-muted);line-height:1.6}
+.sales-testimonials .testimonial-card{background:#fffaf0;border-color:#d5c9ae}
+.sales-testimonials .testimonial-card blockquote{color:var(--sales-ink)}
+.sales-testimonials .testimonial-card figcaption{color:#755617}
+@media(max-width:760px){
+  .sales-benefits{padding:48px 0}
+  .sales-benefit-grid{grid-template-columns:1fr}
+}
