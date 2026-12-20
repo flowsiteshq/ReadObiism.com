@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Read one chapter of OBI-ISM free before unlocking the complete digital edition.">
+  <title>Read one chapter free | OBI-ISM</title>
+  <link rel="stylesheet" href="/assets/css/custom/preview.css?v=preview-20261214">
+</head>
+<body>
+  <header class="preview-header">
+    <a class="preview-brand" href="/">OBI<span>–ISM</span></a>
+    <nav><a href="/sales#preface">Read the preface</a><a href="/checkout.html">Get the complete edition</a></nav>
+  </header>
+
+  <main class="preview-shell">
+    <section class="preview-hero">
+      <p class="eyebrow">A FREE CHAPTER FROM OBI-ISM</p>
+      <h1>Read one chapter free.</h1>
+      <p class="lead">Explore the preface, choose the chapter that speaks to you, and read its opening pages before deciding whether to unlock the complete edition.</p>
+      <div class="preview-promise"><span>01</span><p><strong>Choose one chapter.</strong> Read a meaningful opening excerpt in a protected browser reader.</p><span>02</span><p><strong>Continue when ready.</strong> Unlock every chapter with one complete digital edition.</p></div>
+      <a class="text-link" href="/sales#preface">READ THE FULL PREFACE <span aria-hidden="true">→</span></a>
+    </section>
+
+    <section class="preview-card" id="chapter-choice" aria-labelledby="chapter-choice-title">
+      <div class="section-heading"><p class="eyebrow">THE TABLE OF CONTENTS</p><h2 id="chapter-choice-title">Which idea do you want to begin with?</h2><p>Choose one chapter for your free preview. Your selection is saved to your reader account.</p></div>
+      <div id="catalog-status" class="status" role="status" aria-live="polite">Loading chapters…</div>
+      <div id="chapter-list" class="chapter-list"></div>
+    </section>
+
+    <section class="preview-card registration-card" id="registration" aria-labelledby="registration-title" hidden>
+      <div class="section-heading"><p class="eyebrow">YOUR FREE READER ACCOUNT</p><h2 id="registration-title">Save your chapter preview.</h2><p id="selection-summary">Create an account to start reading your selected chapter.</p></div>
+      <form id="preview-register" class="preview-form">
+        <label for="preview-name">First name<input id="preview-name" name="name" type="text" autocomplete="given-name" maxlength="80" placeholder="Your first name" required></label>
+        <label for="preview-email">Email address<input id="preview-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required></label>
+        <label for="preview-password">Create password<input id="preview-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="At least 8 characters" required></label>
+        <label class="consent-row"><input id="preview-marketing" type="checkbox"><span>Send me OBI-ISM reflections and reading updates. I can unsubscribe anytime.</span></label>
+        <p class="privacy-note">Your preview account is used to protect your access. See our <a href="/privacy">privacy policy</a>.</p>
+        <button class="preview-button" type="submit">START MY FREE CHAPTER <span aria-hidden="true">→</span></button>
+        <p id="registration-status" class="status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="preview-card reader-card" id="preview-reader" aria-labelledby="reader-title" hidden>
+      <div class="reader-topline"><div><p class="eyebrow">YOUR FREE PREVIEW</p><h2 id="reader-title"></h2><p id="reader-meta" class="reader-meta"></p></div><a class="reader-buy-link" href="/checkout.html">UNLOCK THE COMPLETE EDITION →</a></div>
+      <div class="reader-layout"><aside><p class="toc-label">CONTENTS</p><div id="reader-chapters" class="reader-chapters"></div></aside><article id="preview-content" class="preview-content"></article></div>
+    </section>
+  </main>
+
+  <footer class="preview-footer"><a class="preview-brand" href="/">OBI<span>–ISM</span></a><p>Read the opening. Keep the question. Continue when ready.</p></footer>
+  <script src="/assets/js/custom/obi-api.js"></script>
+  <script src="/assets/js/custom/preview.js?v=preview-20261214"></script>
+</body>
+</html>
