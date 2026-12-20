@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
+Sitemap: https://readobiism.com/sitemap.xml
 Sitemap: https://readobiism.com/api/blog/sitemap.xml
