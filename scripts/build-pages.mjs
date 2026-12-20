@@ -72,6 +72,11 @@ const publicLinkAliases = new Map([
   ['/preview.html', '/preview'], ['/blog.html', '/blog'], ['/devices.html', '/devices'],
   ['/security.html', '/security'], ['/forgot-password.html', '/forgot-password'],
   ['/guide-unsubscribe.html', '/guide-unsubscribe'], ['/404.html', '/404'],
+  ['/admin/login.html', '/admin/login'], ['/admin/analytics.html', '/admin/analytics'],
+  ['/admin/ad-tracking.html', '/admin/ad-tracking'], ['/admin/reporting.html', '/admin/reporting'],
+  ['/admin/blog.html', '/admin/blog'], ['/admin/testimonials.html', '/admin/testimonials'],
+  ['/admin/newsletters.html', '/admin/newsletters'], ['/admin/guide-contacts.html', '/admin/guide-contacts'],
+  ['/admin/leads.html', '/admin/leads'],
 ]);
 function canonicalizePublishedHtml(directory) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -103,6 +108,14 @@ for (const name of cleanAliases) {
   const source = join(output, `${name}.html`);
   if (!existsSync(source)) continue;
   const directory = join(output, name);
+  mkdirSync(directory, { recursive: true });
+  copyFileSync(source, join(directory, 'index.html'));
+}
+const adminCleanAliases = ['login', 'analytics', 'ad-tracking', 'reporting', 'blog', 'testimonials', 'newsletters', 'guide-contacts', 'leads'];
+for (const name of adminCleanAliases) {
+  const source = join(output, 'admin', `${name}.html`);
+  if (!existsSync(source)) continue;
+  const directory = join(output, 'admin', name);
   mkdirSync(directory, { recursive: true });
   copyFileSync(source, join(directory, 'index.html'));
 }
