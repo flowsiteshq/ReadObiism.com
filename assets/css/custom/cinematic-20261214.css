@@ -161,7 +161,10 @@ body.blog-page{--ink:#14271c;--gold:#d8b875;--paper:#f4efe5;--muted:#465447;back
 .cinematic-home #ideas .principle+.principle{border-left:1px solid #d8b87545;padding-left:25px}
 .cinematic-home #landing-blog .blog-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0;border-top:1px solid #cec4b2;padding:0}
 .cinematic-home #landing-blog .blog-card{background:transparent;border:0;border-bottom:1px solid #cec4b2;box-shadow:none;transform:none}
-.cinematic-home #landing-blog .blog-card>a[aria-hidden=true],.cinematic-home #landing-blog .blog-card .blog-read{display:none}
+.cinematic-home #landing-blog .blog-card>a[aria-hidden=true]{display:block;line-height:0}
+.cinematic-home #landing-blog .blog-card>a[aria-hidden=true] img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;filter:saturate(.92);transition:transform .25s ease,filter .25s ease}
+.cinematic-home #landing-blog .blog-card>a[aria-hidden=true]:hover img{transform:scale(1.025);filter:saturate(1)}
+.cinematic-home #landing-blog .blog-card .blog-read{display:none}
 .cinematic-home #landing-blog .blog-card-content{padding:23px 22px 23px 0}
 .cinematic-home #landing-blog .blog-card+.blog-card .blog-card-content{border-left:1px solid #cec4b2;padding-left:22px}
 .cinematic-home #landing-blog .blog-card h3 a:hover{text-decoration:underline;text-underline-offset:4px}
