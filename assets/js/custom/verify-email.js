@@ -6,6 +6,10 @@
   const code = document.getElementById("verify-code");
   const message = document.getElementById("message");
   let account = null;
+  const activation = new URLSearchParams(location.search).get("activate") || "";
+  const finishActivation = () => {
+    if (/^obi_[a-z0-9]{16,64}$/.test(activation)) location.replace("/reader?session_id=" + activation);
+  };
   const setMessage = (text) => { message.textContent = text; };
   const notify = (text, type = "success") => { window.OBI_TOAST?.show(text, type); };
   const registrationNotice = sessionStorage.getItem("obi-ism.verification-email-sent");
@@ -30,6 +34,7 @@
       }
       account = data;
       if (data.email_verified) {
+        finishActivation();
         state.textContent = `Your email (${data.email}) is already verified.`;
         send.disabled = true;
         form.hidden = true;
@@ -82,6 +87,7 @@
       send.disabled = true;
       setMessage("Email verified. You can close this page or continue to your edition.");
       notify("Email verified successfully.", "success");
+      finishActivation();
     } catch (error) {
       setMessage(error.message || "Could not verify the code.");
       notify(error.message || "Could not verify the code.", "error");

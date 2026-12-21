@@ -80,7 +80,6 @@
   const warningText = document.getElementById("purchase-warning-text");
   const warningConfirm = document.getElementById("purchase-warning-confirm");
   const warningCancel = document.getElementById("purchase-warning-cancel");
-  let paymentModal = null;
   const params = new URLSearchParams(location.search);
   const dedicatedCheckout = /^\/checkout(?:\.html)?\/?$/.test(location.pathname);
   let currency = dedicatedCheckout ? "USD" : "NGN";
@@ -140,86 +139,6 @@
     pendingCheckout = null;
     if (reset) resetButton();
   };
-  const closePaystackModal = (message = "Payment window closed. Your details are saved—try again whenever you’re ready.") => {
-    if (paymentModal) {
-      paymentModal.close();
-      paymentModal.remove();
-      paymentModal = null;
-    }
-    submitting = false;
-    hideWarning();
-    updateStatus(message);
-  };
-  const loadPaystackInline = () => new Promise((resolve, reject) => {
-    if (window.PaystackPop) return resolve(window.PaystackPop);
-    const existing = document.querySelector('script[data-obi-paystack-inline]');
-    if (existing) { existing.addEventListener('load', () => resolve(window.PaystackPop)); existing.addEventListener('error', reject); return; }
-    const script = document.createElement('script'); script.src = 'https://js.paystack.co/v2/inline.js'; script.async = true; script.dataset.obiPaystackInline = '1';
-    script.addEventListener('load', () => window.PaystackPop ? resolve(window.PaystackPop) : reject(new Error('Paystack popup unavailable'))); script.addEventListener('error', reject); document.head.append(script);
-  });
-  const showPaymentSuccess = (sessionId, isGift = false) => {
-    if (!/^obi_[a-z0-9]{16,64}$/.test(sessionId)) {
-      closePaystackModal('Payment completed, but the payment reference was not returned. Please contact support.');
-      return;
-    }
-    if (paymentModal) {
-      paymentModal.close();
-      paymentModal.remove();
-      paymentModal = null;
-    }
-    submitting = false;
-    hideWarning();
-    const modal = document.createElement('dialog');
-    modal.className = 'obi-payment-result';
-    modal.setAttribute('aria-labelledby', 'obi-payment-result-title');
-    modal.innerHTML = '<div class="obi-payment-result-mark" aria-hidden="true">✓</div><p class="obi-payment-result-eyebrow">PAYMENT SUCCESSFUL</p><h2 id="obi-payment-result-title">Your OBI-ISM edition is ready.</h2><p class="obi-payment-result-copy">Your payment has been received. Open your protected edition to continue reading.</p><div class="obi-payment-result-actions"><button type="button" class="obi-payment-result-primary">' + (isGift ? 'VIEW GIFT DETAILS' : 'OPEN MY EDITION') + '</button><button type="button" class="obi-payment-result-secondary">RETURN TO SALES</button></div>';
-    const open = () => location.assign(isGift ? `/gift-confirmation?session_id=${encodeURIComponent(sessionId)}` : `/reader?session_id=${encodeURIComponent(sessionId)}`);
-    modal.querySelector('.obi-payment-result-primary').addEventListener('click', open);
-    modal.querySelector('.obi-payment-result-secondary').addEventListener('click', () => location.assign('/sales'));
-    modal.addEventListener('cancel', event => { event.preventDefault(); open(); });
-    document.body.append(modal);
-    modal.showModal();
-    modal.querySelector('.obi-payment-result-primary').focus();
-  };
-  const openPaystackModal = async (url, sessionId, isGift, accessCode) => {
-    if (accessCode) {
-      try {
-        const PaystackPop = await loadPaystackInline();
-        new PaystackPop().resumeTransaction(accessCode, {
-          onSuccess: transaction => showPaymentSuccess(String(transaction?.reference || sessionId), isGift),
-          onCancel: () => closePaystackModal(),
-          onError: error => closePaystackModal(error?.message || 'Paystack could not complete this payment. Your details are saved—try again when you’re ready.'),
-        });
-        try { window.OBI_ANALYTICS?.track("checkout_opened", { currency: "NGN", mode: isGift ? "gift" : "self" }); } catch {}
-        return sessionId;
-      } catch { /* Fall through to the hosted checkout modal. */ }
-    }
-    const checkoutUrl = new URL(url);
-    if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com") throw new Error("Checkout address could not be verified. Please try again.");
-    const modal = document.createElement("dialog");
-    if (!document.body || typeof modal.showModal !== "function") { location.assign(checkoutUrl.href); return sessionId; }
-    modal.className = "obi-payment-modal";
-    modal.setAttribute("aria-label", "Secure Paystack payment");
-    modal.innerHTML = '<div class="obi-payment-modal-head"><strong>SECURE PAYMENT</strong><button type="button" class="obi-payment-modal-close" aria-label="Close payment">×</button></div><div class="obi-payment-modal-body"><iframe title="Paystack secure payment" referrerpolicy="strict-origin-when-cross-origin"></iframe></div><p class="obi-payment-modal-note">Your payment is protected by Paystack. You can close this window and try again later.</p>';
-    const iframe = modal.querySelector("iframe");
-    const close = () => closePaystackModal();
-    modal.querySelector(".obi-payment-modal-close").addEventListener("click", close);
-    modal.addEventListener("cancel", event => { event.preventDefault(); close(); });
-    modal.addEventListener("close", () => { if (paymentModal === modal) { paymentModal = null; submitting = false; resetButton(); } });
-    document.body.append(modal);
-    paymentModal = modal;
-    iframe.src = checkoutUrl.href;
-    modal.showModal();
-    try { window.OBI_ANALYTICS?.track("checkout_opened", { currency: "NGN", mode: isGift ? "gift" : "self" }); } catch {}
-    return sessionId;
-  };
-  window.OBI_OPEN_PAYSTACK_CHECKOUT = openPaystackModal;
-  window.addEventListener?.("message", event => {
-    if (event.origin !== location.origin || !event.data || event.data.type !== "obi-payment-complete") return;
-    const sessionId = String(event.data.sessionId || "");
-    if (!/^obi_[a-z0-9]{16,64}$/.test(sessionId)) return;
-    showPaymentSuccess(sessionId, event.data.gift === true);
-  });
   const setMode = (next) => {
     purchaseMode = next;
     const gift = next === "gift";
@@ -482,6 +401,7 @@
         setMode(saved.mode === "gift" ? "gift" : "self");
         setCurrency(saved.currency === "USD" ? "USD" : "NGN");
         if (email) email.value = saved.email || "";
+        if (phone) phone.value = saved.phone || "";
         if (readerName) readerName.value = saved.readerName || "";
         if (giftName) giftName.value = saved.giftName || "";
         if (giftEmail) giftEmail.value = saved.giftEmail || "";
@@ -501,6 +421,7 @@
         setMode(saved.mode === "gift" ? "gift" : "self");
         setCurrency(saved.currency === "USD" ? "USD" : "NGN");
         if (email) email.value = saved.email || "";
+        if (phone) phone.value = saved.phone || "";
         if (readerName) readerName.value = saved.readerName || "";
         if (giftName) giftName.value = saved.giftName || "";
         if (giftEmail) giftEmail.value = saved.giftEmail || "";
@@ -660,7 +581,8 @@
     setButtonLabel(purchaseMode === "gift" ? "OPENING GIFT CHECKOUT…" : "OPENING SECURE CHECKOUT…");
     updateStatus(purchaseMode === "gift" ? "Creating your secure gift checkout…" : "Creating your secure checkout session…");
     try {
-      const deviceToken = newDeviceToken();
+      const deviceToken = localStorage.getItem("obi-ism.account-device") || newDeviceToken();
+      localStorage.setItem("obi-ism.account-device", deviceToken);
       const returnPage = /^\/sales(?:\.html)?\/?$/.test(location.pathname) ? "/sales" : "/";
       let attribution = null;
       try { attribution = window.OBI_ANALYTICS?.attribution?.() || null; } catch {}
@@ -741,13 +663,12 @@
         }
       }
       try {
-        sessionStorage.setItem("obi-ism.payment-draft", JSON.stringify({ savedAt: Date.now(), mode: purchaseMode, currency, email: value, phone: phoneValue, readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
+        sessionStorage.setItem("obi-ism.payment-draft", JSON.stringify({ savedAt: Date.now(), reference: body.sessionId, mode: purchaseMode, currency, email: value, phone: phoneValue, readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
       } catch { /* Checkout itself remains available if storage is restricted. */ }
       try { window.OBI_ANALYTICS?.track("payment_initialized", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_opened", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("payment_handoff", { currency, mode: purchaseMode }); } catch {}
-      if (currency === "NGN") await openPaystackModal(body.url, body.sessionId, purchaseMode === "gift", body.accessCode);
-      else location.assign(body.url);
+      location.assign(checkoutUrl.href);
     } catch (error) {
       try { window.OBI_ANALYTICS?.track("payment_initialization_failed", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_failed", { currency, mode: purchaseMode }); } catch {}

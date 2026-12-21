@@ -7,6 +7,7 @@
   const container = document.getElementById("google-signin");
   const buttonHost = document.getElementById("google-button");
   const params = new URLSearchParams(location.search);
+  if (params.has("activate")) { container.hidden = true; return; }
   const next = params.get("next");
   const seat = params.get("seat");
   const destinations = { checkout: window.OBI_API.checkoutDestination?.() || "/?checkout=continue#edition", "bulk-redeem": "/bulk-redeem", bulk: "/bulk", "bulk-confirmation": "/bulk-confirmation" };

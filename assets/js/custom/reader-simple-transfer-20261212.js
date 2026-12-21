@@ -646,6 +646,16 @@
         };
         try {
           let claim = await claimOnce();
+          // Older guest checkouts used an edition-specific token even on a
+          // browser with an account device. Try that original binding as well.
+          if (claim.status === 401) {
+            const originalToken = localStorage.getItem(`obi-ism.reader-device.${sessionId}`);
+            if (originalToken && originalToken !== deviceToken) {
+              deviceToken = originalToken;
+              currentDeviceToken = originalToken;
+              claim = await claimOnce();
+            }
+          }
           // Stripe/Paystack webhooks can land a moment after the redirect back.
           for (let attempt = 0; attempt < 4 && claim.status === 404; attempt += 1) {
             await new Promise((resolve) => setTimeout(resolve, 1200));

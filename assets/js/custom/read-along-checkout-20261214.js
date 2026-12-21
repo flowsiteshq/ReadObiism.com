@@ -106,7 +106,7 @@
     status.textContent = 'Opening secure annual checkout…';
     try {
       const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
-      const token = [...crypto.getRandomValues(new Uint8Array(48))].map(byte => alphabet[byte % alphabet.length]).join('');
+      const token = localStorage.getItem('obi-ism.account-device') || [...crypto.getRandomValues(new Uint8Array(48))].map(byte => alphabet[byte % alphabet.length]).join('');
       const quote = annualCurrency === 'NGN' ? await premiumNairaQuote() : null;
       const response = await api('/api/checkout', {
         method: 'POST',
@@ -129,9 +129,10 @@
       if (annualCurrency === 'NGN') {
         if (!/^obi_[a-z0-9]{16,64}$/.test(data.sessionId || '')) throw Error('Invalid checkout reference.');
         localStorage.setItem('obi-ism.reader-device.' + data.sessionId, token);
-        sessionStorage.setItem('obi.read-along-draft', JSON.stringify({ email: email.value, phone: phone.value, name: name.value }));
-        if (typeof window.OBI_OPEN_PAYSTACK_CHECKOUT === 'function') await window.OBI_OPEN_PAYSTACK_CHECKOUT(data.url, data.sessionId, false, data.accessCode);
-        else location.assign(data.url);
+        sessionStorage.setItem('obi.read-along-draft', JSON.stringify({ reference: data.sessionId, email: email.value, phone: phone.value, name: name.value }));
+        const target = new URL(data.url);
+        if (target.protocol !== 'https:' || target.hostname !== 'checkout.paystack.com') throw Error('Invalid payment destination.');
+        location.assign(target.href);
         return;
       }
       if (!/^cs_[A-Za-z0-9_]{12,255}$/.test(data.sessionId || '')) throw Error('Invalid checkout reference.');
