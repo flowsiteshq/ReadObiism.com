@@ -157,3 +157,7 @@
 .reader-install-help strong{color:#f4df9b}
 .reader-security-link{text-decoration:none;display:inline-flex;align-items:center;gap:6px}
 @media(max-width:800px){.reader-install-bar{align-items:stretch;padding:8px 14px 0}.reader-install-help{text-align:left}}
+
+/* PWA install visibility and multiple actions */
+.reader-install-bar[hidden], .reader-install[hidden], .reader-install-help[hidden] { display: none !important; }
+.reader-install-bar { flex-wrap: wrap; }

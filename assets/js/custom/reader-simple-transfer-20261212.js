@@ -574,51 +574,11 @@
         });
       }
 
-      let deferredInstallPrompt = null;
-      window.addEventListener("beforeinstallprompt", (event) => {
-        event.preventDefault();
-        deferredInstallPrompt = event;
-        document.getElementById("reader-install")?.removeAttribute("hidden");
-      });
-      window.addEventListener("appinstalled", () => {
-        deferredInstallPrompt = null;
-        const install = document.getElementById("reader-install");
-        if (install) install.hidden = true;
-      });
       function setupReaderInstall() {
-        const button = document.getElementById("reader-install");
-        const help = document.getElementById("reader-install-help");
-        if (!button) return;
-        const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
-        const android = /android/i.test(navigator.userAgent);
-        const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone;
-        if (standalone) { button.hidden = true; return; }
-        button.hidden = false;
-        if (help) help.innerHTML = ios
-          ? "On iPhone or iPad, open this page in Safari, tap Share, then choose <strong>Add to Home Screen</strong>. You can also continue in this browser."
-          : android
-            ? "On Android, open your browser menu and choose <strong>Install app</strong> or <strong>Add to Home screen</strong>. You can also continue in this browser."
-            : "On desktop, use the install icon in your browser address bar or menu. You can also continue in this browser.";
-        const stay = document.createElement("button");
-        stay.type = "button"; stay.className = "reader-install"; stay.textContent = "CONTINUE IN BROWSER";
-        button.after(stay); stay.addEventListener("click", () => document.getElementById("reader-install-wrap")?.setAttribute("hidden", ""));
-        button.addEventListener("click", async () => {
-          if (deferredInstallPrompt) {
-            deferredInstallPrompt.prompt();
-            try { await deferredInstallPrompt.userChoice; } catch {}
-            deferredInstallPrompt = null;
-            return;
-          }
-          if (help) {
-            help.hidden = !help.hidden;
-            if (!help.hidden) help.scrollIntoView({ behavior: "smooth", block: "nearest" });
-          }
-        });
-      }
-      if ("serviceWorker" in navigator) {
-        window.addEventListener("load", () => {
-          navigator.serviceWorker.register("/sw.js").catch(() => {});
-        });
+        // The shared PWA helper owns install prompts, service worker registration,
+        // and Android in-app browser guidance so the install button keeps working
+        // whenever the reader re-renders.
+        window.OBI_PWA?.refreshInstallUI?.();
       }
       async function start() {
         // No ?session_id in the URL? Recover it from the signed-in account so a
