@@ -96,7 +96,7 @@
   let usdPriceConfirmed = false;
   const pricing = {
     NGN: { amount: 6995, label: "₦6,995" },
-    USD: { amount: 9.99, label: "$9.99" },
+    USD: { amount: 9.95, label: "$9.95" },
   };
   let promotion = null;
   let promotionTimer = null;
@@ -338,6 +338,8 @@
     document.getElementById("currency-usd").textContent = `${pricing.USD.label} USD`;
     document.getElementById("edition-ngn-price").textContent = `${pricing.NGN.label} NGN`;
     document.getElementById("edition-usd-price").textContent = `${pricing.USD.label} USD`;
+    const finalPrice = document.getElementById("sales-final-price");
+    if (finalPrice) finalPrice.textContent = `${pricing.NGN.label} NGN or ${pricing.USD.label} USD · ${pricing.accessDays || 365}-day digital access`;
     const purchaseOriginal = document.getElementById('purchase-original-price');
     const purchaseDiscount = document.getElementById('purchase-discount');
     const base = data?.[currency];
