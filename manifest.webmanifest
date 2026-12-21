@@ -1,12 +1,18 @@
 {
+  "id": "/reader",
   "name": "OBI-ISM Reader",
   "short_name": "OBI-ISM",
   "description": "Private reading edition for OBI-ISM: Building a Just Society Through Character.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "/reader",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "background_color": "#10130f",
   "theme_color": "#10130f",
+  "prefer_related_applications": false,
+  "categories": ["books", "education"],
   "icons": [
     {
       "src": "/icon-192.png",
@@ -18,7 +24,27 @@
       "src": "/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "My Devices",
+      "short_name": "Devices",
+      "url": "/devices",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
     }
   ]
 }
