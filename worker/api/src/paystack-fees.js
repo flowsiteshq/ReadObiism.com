@@ -1,4 +1,4 @@
-﻿// Customer-facing surcharge, in kobo. 1.5% of the edition subtotal plus
+// Customer-facing surcharge, in kobo. 1.5% of the edition subtotal plus
 // N100 when the resulting transaction reaches N2500, capped at N2000.
 // Paystack calculates its own fee on the final transaction, which can differ.
 export function paystackQuote(unitMinor, quantity = 1, enabled = true) {

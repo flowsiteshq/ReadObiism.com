@@ -1,5 +1,5 @@
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
-const SOURCE_SET = new Set(['website_popup', 'facebook_lead_ad', 'free_guide', 'preview', 'preface', 'meta', 'google', 'youtube', 'tiktok', 'whatsapp', 'email', 'organic', 'direct', 'other']);
+const SOURCE_SET = new Set(['website_popup', 'facebook_lead_ad', 'free_guide', 'preview', 'preface', 'checkout', 'meta', 'google', 'youtube', 'tiktok', 'whatsapp', 'email', 'organic', 'direct', 'other']);
 const EVENT_LABELS = Object.freeze({ page_view: 'Visited sales page', scroll_50: 'Reached 50% scroll', preface_view: 'Read the Free Preface', lead_popup_shown: 'Lead popup displayed', lead_popup_dismissed: 'Dismissed the lead popup', lead_popup_cta: 'Submitted lead form', guide_signup: 'Requested the Free Guide', lead_captured: 'Lead captured', guide_delivered: 'Free Guide email delivered', checkout_attempt: 'Started checkout', payment_handoff: 'Sent to secure payment', payment_success: 'Payment success signal · not verified', purchase_recorded: 'Purchase signal · not verified', confirmed_purchase: 'Confirmed purchase', edition_unlocked: 'Reader access signal', reader_opened: 'Opened the reader', checkout_cancelled: 'Payment not completed', payment_verification_failed: 'Payment confirmation pending' });
 const EVENT_SCORE = Object.freeze({ preface_view: 2, guide_signup: 2, checkout_attempt: 5 });
 const allowedEvent = new Set(Object.keys(EVENT_LABELS));
@@ -10,6 +10,13 @@ const cleanText = (value, max = 80) => typeof value === 'string' ? value.replace
 const cleanTag = value => { const v = cleanText(value, 40).toLowerCase().replace(/\s+/g, '-'); return tagPattern.test(v) ? v : ''; };
 const normalizeEmail = value => typeof value === 'string' ? value.trim().toLowerCase() : '';
 const validEmail = value => value.length <= 254 && /^\S+@\S+\.\S+$/.test(value) && !/@phone\.obiism\.local$/i.test(value);
+const normalizePhone = value => {
+  const raw = String(value ?? '').trim();
+  const plus = raw.startsWith('+');
+  let digits = raw.replace(/\D/g, '');
+  if (!plus && digits.length === 11 && digits.startsWith('0')) digits = `234${digits.slice(1)}`;
+  return digits.length >= 7 && digits.length <= 15 ? `+${digits}` : '';
+};
 const originAllowed = (request, env) => request.headers.get('origin') === new URL(request.url).origin || String(env.OBI_DEV_ORIGINS || '').split(',').map(x => x.trim()).includes(request.headers.get('origin'));
 async function tagHighIntent(db,email,score,now=new Date().toISOString()) {
   if(score>=5) await db.prepare("INSERT OR IGNORE INTO marketing_lead_tags(email,tag,created_by,created_at) VALUES(?,'high-intent','system',?)").bind(email,now).run();
@@ -21,6 +28,7 @@ export async function ensureMarketingLeadSchema(db) {
     `CREATE TABLE IF NOT EXISTS guide_leads (email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', consent_notice TEXT NOT NULL, source TEXT NOT NULL, consented_at TEXT NOT NULL, unsubscribed_at TEXT, unsubscribe_hash TEXT NOT NULL UNIQUE)`,
     `CREATE TABLE IF NOT EXISTS marketing_leads (
       email TEXT PRIMARY KEY, first_name TEXT NOT NULL DEFAULT '', lead_magnet TEXT NOT NULL DEFAULT 'seven_questions_success', capture_source TEXT NOT NULL DEFAULT 'other',
+      phone TEXT NOT NULL DEFAULT '',
       first_source TEXT NOT NULL DEFAULT 'other', first_medium TEXT NOT NULL DEFAULT '', first_campaign TEXT NOT NULL DEFAULT '', first_content TEXT NOT NULL DEFAULT '', first_term TEXT NOT NULL DEFAULT '', first_ad_set TEXT NOT NULL DEFAULT '', first_ad TEXT NOT NULL DEFAULT '', first_landing_page TEXT NOT NULL DEFAULT '',
       latest_source TEXT NOT NULL DEFAULT 'other', latest_medium TEXT NOT NULL DEFAULT '', latest_campaign TEXT NOT NULL DEFAULT '', latest_content TEXT NOT NULL DEFAULT '', latest_term TEXT NOT NULL DEFAULT '', latest_ad_set TEXT NOT NULL DEFAULT '', latest_ad TEXT NOT NULL DEFAULT '', latest_landing_page TEXT NOT NULL DEFAULT '',
       marketing_consent INTEGER NOT NULL DEFAULT 0, consented_at TEXT, consent_source TEXT NOT NULL DEFAULT '', privacy_policy_version TEXT NOT NULL DEFAULT '',
@@ -39,6 +47,11 @@ export async function ensureMarketingLeadSchema(db) {
     `CREATE TABLE IF NOT EXISTS marketing_lead_segments (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, filters_json TEXT NOT NULL, created_by TEXT NOT NULL, created_at TEXT NOT NULL)`,
     `CREATE TABLE IF NOT EXISTS facebook_lead_events (leadgen_id TEXT PRIMARY KEY, received_at TEXT NOT NULL, email TEXT NOT NULL DEFAULT '')`,
   ]) await db.prepare(sql).run();
+  const columns = await db.prepare('PRAGMA table_info(marketing_leads)').all();
+  if (!(columns.results || []).some(column => column.name === 'phone')) {
+    try { await db.prepare("ALTER TABLE marketing_leads ADD COLUMN phone TEXT NOT NULL DEFAULT ''").run(); }
+    catch (error) { if (!/duplicate column/i.test(String(error?.message || error))) throw error; }
+  }
   // Existing opt-ins enter the central view without changing their consent or delivery state.
   const oldTable = await db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='guide_leads'").first();
   if (oldTable) {
@@ -79,17 +92,18 @@ export async function captureMarketingLead(env, input) {
   const consent = input?.marketing === true;
   const consentSource = consent ? cleanText(input?.consent_source || source, 60) : '';
   const policyVersion = consent ? cleanTag(input?.privacy_policy_version || 'privacy-current') : '';
-  await env.OBI_DB.prepare(`INSERT INTO marketing_leads(email,first_name,lead_magnet,capture_source,first_source,first_medium,first_campaign,first_content,first_term,first_ad_set,first_ad,first_landing_page,latest_source,latest_medium,latest_campaign,latest_content,latest_term,latest_ad_set,latest_ad,latest_landing_page,marketing_consent,consented_at,consent_source,privacy_policy_version,status,lead_score,visitor_key,captured_at,last_activity_at,updated_at)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+  const phone = normalizePhone(input?.phone);
+  await env.OBI_DB.prepare(`INSERT INTO marketing_leads(email,first_name,lead_magnet,capture_source,phone,first_source,first_medium,first_campaign,first_content,first_term,first_ad_set,first_ad,first_landing_page,latest_source,latest_medium,latest_campaign,latest_content,latest_term,latest_ad_set,latest_ad,latest_landing_page,marketing_consent,consented_at,consent_source,privacy_policy_version,status,lead_score,visitor_key,captured_at,last_activity_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     ON CONFLICT(email) DO UPDATE SET first_name=CASE WHEN excluded.first_name<>'' THEN excluded.first_name ELSE marketing_leads.first_name END,
-    lead_magnet=excluded.lead_magnet,latest_source=excluded.latest_source,latest_medium=excluded.latest_medium,latest_campaign=excluded.latest_campaign,latest_content=excluded.latest_content,latest_term=excluded.latest_term,latest_ad_set=excluded.latest_ad_set,latest_ad=excluded.latest_ad,latest_landing_page=excluded.latest_landing_page,
+    lead_magnet=excluded.lead_magnet,phone=CASE WHEN excluded.phone<>'' THEN excluded.phone ELSE marketing_leads.phone END,latest_source=excluded.latest_source,latest_medium=excluded.latest_medium,latest_campaign=excluded.latest_campaign,latest_content=excluded.latest_content,latest_term=excluded.latest_term,latest_ad_set=excluded.latest_ad_set,latest_ad=excluded.latest_ad,latest_landing_page=excluded.latest_landing_page,
     marketing_consent=CASE WHEN excluded.marketing_consent=1 THEN 1 ELSE marketing_leads.marketing_consent END,
     consented_at=CASE WHEN excluded.marketing_consent=1 THEN COALESCE(marketing_leads.consented_at,excluded.consented_at) ELSE marketing_leads.consented_at END,
     consent_source=CASE WHEN excluded.marketing_consent=1 THEN excluded.consent_source ELSE marketing_leads.consent_source END,
     privacy_policy_version=CASE WHEN excluded.marketing_consent=1 THEN excluded.privacy_policy_version ELSE marketing_leads.privacy_policy_version END,
     status=CASE WHEN marketing_leads.status='purchased' THEN 'purchased' WHEN excluded.marketing_consent=1 THEN 'nurturing' ELSE marketing_leads.status END,
     visitor_key=COALESCE(NULLIF(marketing_leads.visitor_key,''),excluded.visitor_key),last_activity_at=excluded.last_activity_at,updated_at=excluded.updated_at,deleted_at=NULL`).bind(
-    email, firstName, leadMagnet, source, first.first_source, first.first_medium, first.first_campaign, first.first_content, first.first_term, first.first_ad_set, first.first_ad, first.first_landing_page,
+    email, firstName, leadMagnet, source, phone, first.first_source, first.first_medium, first.first_campaign, first.first_content, first.first_term, first.first_ad_set, first.first_ad, first.first_landing_page,
     source, latest.latest_medium, latest.latest_campaign, latest.latest_content, latest.latest_term, latest.latest_ad_set, latest.latest_ad, latest.latest_landing_page,
     consent ? 1 : 0, consent ? now : null, consentSource, policyVersion, consent ? 'nurturing' : 'new', 0, visitorKey, now, now, now,
   ).run();
@@ -125,6 +139,38 @@ export async function captureMarketingLead(env, input) {
     if(bulk) await markMarketingLeadPurchased(env,email,{product:'OBI-ISM Bulk Order',currency:String(bulk.currency||'').toUpperCase(),amount_minor:Number(bulk.total_minor),provider:bulk.provider,granted_at:bulk.paid_at||bulk.updated_at,reference:bulk.id});
   }
   return { email, source, leadMagnet, marketingConsent: consent, capturedAt: now };
+}
+
+// Payment contact capture is intentionally separate from marketing consent. It
+// records a high-intent checkout contact for support/recovery without silently
+// opting that person into a newsletter.
+export async function recordCheckoutLead(env, input = {}) {
+  const email = normalizeEmail(input.email);
+  const phone = normalizePhone(input.phone);
+  if (!validEmail(email)) throw new Error('Invalid checkout email.');
+  await captureMarketingLead(env, {
+    email,
+    phone,
+    name: input.name,
+    source: 'checkout',
+    lead_magnet: 'edition_checkout',
+    marketing: false,
+    attribution: input.attribution,
+  });
+  const now = new Date().toISOString();
+  const details = {
+    provider: input.provider === 'stripe' ? 'stripe' : 'paystack',
+    currency: input.currency === 'USD' ? 'USD' : 'NGN',
+    mode: input.mode === 'gift' ? 'gift' : 'self',
+    amount_minor: Number.isSafeInteger(input.amountMinor) && input.amountMinor > 0 ? input.amountMinor : 0,
+    phone,
+    status: 'checkout_started',
+  };
+  await env.OBI_DB.prepare('INSERT INTO marketing_lead_activity(id,email,visitor_key,event,details_json,created_at) VALUES(?,?,?,?,?,?)')
+    .bind(`la_${token(12)}`, email, null, 'checkout_attempt', JSON.stringify(details), now).run();
+  await env.OBI_DB.prepare("UPDATE marketing_leads SET status=CASE WHEN status IN ('purchased','unsubscribed') THEN status ELSE 'checkout_started' END,last_activity_at=?,updated_at=? WHERE email=?")
+    .bind(now, now, email).run();
+  return { email, phone, capturedAt: now };
 }
 
 export async function recordMarketingActivity(env, input) {
@@ -186,7 +232,7 @@ export async function marketingLeadStatus(request, env) {
 }
 
 function labelSource(source) {
-  return ({ website_popup: 'Website Popup', facebook_lead_ad: 'Facebook Lead Ad', free_guide: 'Free Guide', preview: 'Chapter Preview', preface: 'Preface', meta: 'Meta', google: 'Google', youtube: 'YouTube', tiktok: 'TikTok', whatsapp: 'WhatsApp', email: 'Email', organic: 'Organic', direct: 'Direct', other: 'Other' })[source] || 'Other';
+  return ({ website_popup: 'Website Popup', facebook_lead_ad: 'Facebook Lead Ad', free_guide: 'Free Guide', preview: 'Chapter Preview', preface: 'Preface', checkout: 'Checkout', meta: 'Meta', google: 'Google', youtube: 'YouTube', tiktok: 'TikTok', whatsapp: 'WhatsApp', email: 'Email', organic: 'Organic', direct: 'Direct', other: 'Other' })[source] || 'Other';
 }
 const csvCell = value => `"${String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/"/g, '""').replace(/^([=+@-])/, "'$1")}"`;
 

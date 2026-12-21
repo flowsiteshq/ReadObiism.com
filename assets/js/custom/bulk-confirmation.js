@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const $ = (id) => document.getElementById(id);
   const api = window.OBI_API.fetch;
   const incoming = new URLSearchParams(location.search).get("order");

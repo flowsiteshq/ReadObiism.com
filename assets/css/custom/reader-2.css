@@ -72,6 +72,12 @@
 .toc-license strong{display:block;font-size:12px;line-height:1.35;overflow-wrap:anywhere;color:var(--ink)}
 .toc-license small{display:block;margin-top:5px;color:var(--muted);font-size:9px;line-height:1.4;letter-spacing:.03em}
 .toc-license .toc-license-note{margin-top:9px;color:#8b6a1c;font-weight:800}
+.reader-premium-upgrade{margin-top:18px;padding:14px 12px;border:1px solid #c69b38;border-radius:10px;background:linear-gradient(145deg,#fffaf0,#f4e8c9)}
+.reader-premium-upgrade p{margin:0 0 7px;color:#8b6a1c;font-size:9px;font-weight:900;letter-spacing:.12em}
+.reader-premium-upgrade strong{display:block;color:var(--ink);font-size:12px;line-height:1.35}
+.reader-premium-upgrade small{display:block;margin-top:5px;color:var(--muted);font-size:10px;line-height:1.4}
+.reader-premium-upgrade a{display:inline-block;margin-top:11px;padding:9px 11px;border-radius:999px;background:#173b29;color:#f6e7b8;text-decoration:none;font-size:9px;font-weight:900;letter-spacing:.1em}
+.reader-premium-upgrade a:hover{background:#24583d}
 .reader-lock-note{position:fixed;left:50%;bottom:68px;z-index:10001;transform:translateX(-50%);max-width:calc(100vw - 32px);padding:12px 16px;border-left:3px solid var(--gold);border-radius:8px;background:#17140e;color:#f7f1e4;box-shadow:0 18px 45px -20px #000;font:700 12px/1.5 ui-sans-serif,system-ui,sans-serif;text-align:center;animation:feedback-rise .2s ease-out}
 @media(max-width:600px){.reader-lock-note{bottom:78px;font-size:11px}}
 .certificate-button{width:100%;margin-top:12px;padding:9px 12px;border:1px solid #c69b38;border-radius:999px;background:transparent;color:#8b6a1c;cursor:pointer;font:800 9px/1.2 ui-sans-serif,system-ui,sans-serif;letter-spacing:.1em}

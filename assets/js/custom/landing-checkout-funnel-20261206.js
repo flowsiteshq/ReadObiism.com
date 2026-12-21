@@ -54,6 +54,14 @@
   }
 
   const email = document.getElementById("purchase-email");
+  const phone = document.getElementById("purchase-phone") || (() => {
+    const field = document.createElement("div");
+    field.className = "purchase-field";
+    field.innerHTML = '<label for="purchase-phone" class="purchase-label">PHONE NUMBER</label><input id="purchase-phone" type="tel" autocomplete="tel" inputmode="tel" placeholder="+234 801 234 5678" maxlength="24" required><small class="purchase-field-hint">Used only for checkout support if payment needs follow-up.</small>';
+    const emailField = email && typeof email.closest === "function" ? email.closest(".purchase-field") : null;
+    if (emailField && typeof emailField.after === "function") emailField.after(field);
+    return typeof field.querySelector === "function" ? field.querySelector("#purchase-phone") : document.getElementById("purchase-phone");
+  })();
   const readerName = document.getElementById("reader-name");
   const emailLabel = document.getElementById("purchase-email-label");
   const status = document.getElementById("purchase-status");
@@ -72,9 +80,12 @@
   const warningText = document.getElementById("purchase-warning-text");
   const warningConfirm = document.getElementById("purchase-warning-confirm");
   const warningCancel = document.getElementById("purchase-warning-cancel");
+  let paymentModal = null;
   const params = new URLSearchParams(location.search);
   const dedicatedCheckout = /^\/checkout(?:\.html)?\/?$/.test(location.pathname);
   let currency = dedicatedCheckout ? "USD" : "NGN";
+  const phonePlaceholder = (code) => code === "USD" ? "+1 202 555 0123" : "+234 801 234 5678";
+  if (phone) phone.placeholder = phonePlaceholder(currency);
   let currencyChosen = false;
   let featureFlags = null;
   let purchaseMode = params.get("gift") === "1" ? "gift" : "self";
@@ -112,7 +123,7 @@
       : `${priceLabel()} · After payment is confirmed, return to open your edition.`;
   };
   const purchasesEnabled = () => !featureFlags || featureFlags.single_purchase !== false;
-  const defaultButtonLabel = () => `${purchaseMode === "gift" ? "BUY AS A GIFT" : "GET THE DIGITAL EDITION"} — ${priceLabel()}`;
+  const defaultButtonLabel = () => purchaseMode === "gift" ? "BUY AS A GIFT" : "GET A COPY";
   const resetButton = () => {
     if (submitting) return;
     button.disabled = !purchasesEnabled();
@@ -129,6 +140,65 @@
     pendingCheckout = null;
     if (reset) resetButton();
   };
+  const closePaystackModal = (message = "Payment window closed. Your details are saved—try again whenever you’re ready.") => {
+    if (paymentModal) {
+      paymentModal.close();
+      paymentModal.remove();
+      paymentModal = null;
+    }
+    submitting = false;
+    hideWarning();
+    updateStatus(message);
+  };
+  const loadPaystackInline = () => new Promise((resolve, reject) => {
+    if (window.PaystackPop) return resolve(window.PaystackPop);
+    const existing = document.querySelector('script[data-obi-paystack-inline]');
+    if (existing) { existing.addEventListener('load', () => resolve(window.PaystackPop)); existing.addEventListener('error', reject); return; }
+    const script = document.createElement('script'); script.src = 'https://js.paystack.co/v2/inline.js'; script.async = true; script.dataset.obiPaystackInline = '1';
+    script.addEventListener('load', () => window.PaystackPop ? resolve(window.PaystackPop) : reject(new Error('Paystack popup unavailable'))); script.addEventListener('error', reject); document.head.append(script);
+  });
+  const openPaystackModal = async (url, sessionId, isGift, accessCode) => {
+    if (accessCode) {
+      try {
+        const PaystackPop = await loadPaystackInline();
+        new PaystackPop().resumeTransaction(accessCode);
+        try { window.OBI_ANALYTICS?.track("checkout_opened", { currency: "NGN", mode: isGift ? "gift" : "self" }); } catch {}
+        return sessionId;
+      } catch { /* Fall through to the hosted checkout modal. */ }
+    }
+    const checkoutUrl = new URL(url);
+    if (checkoutUrl.protocol !== "https:" || checkoutUrl.hostname !== "checkout.paystack.com") throw new Error("Checkout address could not be verified. Please try again.");
+    const modal = document.createElement("dialog");
+    if (!document.body || typeof modal.showModal !== "function") { location.assign(checkoutUrl.href); return sessionId; }
+    modal.className = "obi-payment-modal";
+    modal.setAttribute("aria-label", "Secure Paystack payment");
+    modal.innerHTML = '<div class="obi-payment-modal-head"><strong>SECURE PAYMENT</strong><button type="button" class="obi-payment-modal-close" aria-label="Close payment">×</button></div><div class="obi-payment-modal-body"><iframe title="Paystack secure payment" referrerpolicy="strict-origin-when-cross-origin"></iframe></div><p class="obi-payment-modal-note">Your payment is protected by Paystack. You can close this window and try again later.</p>';
+    const iframe = modal.querySelector("iframe");
+    const close = () => closePaystackModal();
+    modal.querySelector(".obi-payment-modal-close").addEventListener("click", close);
+    modal.addEventListener("cancel", event => { event.preventDefault(); close(); });
+    modal.addEventListener("close", () => { if (paymentModal === modal) { paymentModal = null; submitting = false; resetButton(); } });
+    document.body.append(modal);
+    paymentModal = modal;
+    iframe.src = checkoutUrl.href;
+    modal.showModal();
+    try { window.OBI_ANALYTICS?.track("checkout_opened", { currency: "NGN", mode: isGift ? "gift" : "self" }); } catch {}
+    return sessionId;
+  };
+  window.OBI_OPEN_PAYSTACK_CHECKOUT = openPaystackModal;
+  window.addEventListener?.("message", event => {
+    if (event.origin !== location.origin || !event.data || event.data.type !== "obi-payment-complete") return;
+    const sessionId = String(event.data.sessionId || "");
+    if (!/^obi_[a-z0-9]{16,64}$/.test(sessionId)) return;
+    if (paymentModal) {
+      paymentModal.close();
+      paymentModal.remove();
+      paymentModal = null;
+    }
+    submitting = false;
+    const target = event.data.gift ? `/gift-confirmation?session_id=${encodeURIComponent(sessionId)}` : `/reader?session_id=${encodeURIComponent(sessionId)}`;
+    location.assign(target);
+  });
   const setMode = (next) => {
     purchaseMode = next;
     const gift = next === "gift";
@@ -137,7 +207,7 @@
     giftFields.hidden = !gift;
     if (purchaseNote) purchaseNote.hidden = gift;
     emailLabel.textContent = gift ? "YOUR EMAIL (FOR YOUR RECEIPT)" : "EMAIL FOR YOUR RECEIPT";
-    setButtonLabel(gift ? "BUY AS A GIFT" : "BUY THE DIGITAL EDITION");
+    setButtonLabel(gift ? "BUY AS A GIFT" : "GET A COPY");
     hideWarning();
     restoreStatus();
   };
@@ -149,12 +219,13 @@
     const original = originalPricing[next];
     const originalEl = document.getElementById('purchase-original-price');
     const discountEl = document.getElementById('purchase-discount');
-    const activeSale = promotion?.active && original && pricing[next].amount < Number(original.amount);
+    const activeSale = promotion?.active && original && pricing[next].amount < Number(original.amount) && pricing[next].label !== original.formatted;
     if (originalEl) { originalEl.textContent = original?.formatted || ''; originalEl.hidden = !activeSale; }
     if (discountEl) { discountEl.textContent = activeSale ? `${promotion.percent}% OFF` : ''; discountEl.hidden = !activeSale; }
     document.getElementById("purchase-currency").textContent = naira ? "NGN" : "USD";
     document.getElementById("currency-ngn").setAttribute("aria-pressed", String(naira));
     document.getElementById("currency-usd").setAttribute("aria-pressed", String(!naira));
+    if (phone) phone.placeholder = phonePlaceholder(currency);
     hideWarning();
     restoreStatus();
   };
@@ -229,7 +300,7 @@
   const renderSalePrice = (code, original, sale) => {
     const originalEl = document.getElementById(`original-${code.toLowerCase()}-price`);
     const discountEl = document.getElementById(`discount-${code.toLowerCase()}-price`);
-    const active = promotion?.active && sale && sale.minor < original.minor;
+    const active = promotion?.active && sale && sale.minor < original.minor && sale.formatted !== original.formatted;
     if (originalEl) { originalEl.textContent = original.formatted; originalEl.hidden = !active; }
     if (discountEl) { discountEl.textContent = active ? `${promotion.percent}% OFF` : ''; discountEl.hidden = !active; }
     return active ? sale : original;
@@ -269,8 +340,9 @@
     const purchaseOriginal = document.getElementById('purchase-original-price');
     const purchaseDiscount = document.getElementById('purchase-discount');
     const base = data?.[currency];
-    if (purchaseOriginal) { purchaseOriginal.textContent = base?.formatted || ''; purchaseOriginal.hidden = !promotion?.active; }
-    if (purchaseDiscount) { purchaseDiscount.textContent = promotion?.active ? `${promotion.percent}% OFF` : ''; purchaseDiscount.hidden = !promotion?.active; }
+    const activePurchaseSale = Boolean(promotion?.active && sale?.[currency] && base && sale[currency].minor < base.minor && sale[currency].formatted !== base.formatted);
+    if (purchaseOriginal) { purchaseOriginal.textContent = base?.formatted || ''; purchaseOriginal.hidden = !activePurchaseSale; }
+    if (purchaseDiscount) { purchaseDiscount.textContent = activePurchaseSale ? `${promotion.percent}% OFF` : ''; purchaseDiscount.hidden = !activePurchaseSale; }
     const hero = document.getElementById("hero-price");
     if (hero) hero.textContent = `${pricing.USD.label} USD`;
     setCurrency(currency);
@@ -305,6 +377,7 @@
     if (email && !email.value && !/@phone\.obiism\.local$/i.test(accountEmail)) {
       email.value = accountEmail;
     }
+    if (phone && !phone.value && data.phone) phone.value = data.phone;
     if (data.access) {
       if (accountLink) accountLink.textContent = "MY BOOK";
       if (accountLink) accountLink.href = "/reader";
@@ -521,6 +594,8 @@
     }
     const value = email.value.trim();
     if (!/^\S+@\S+\.\S+$/.test(value)) { try { window.OBI_ANALYTICS?.track("checkout_invalid_email", { currency, mode: purchaseMode }); } catch {} updateStatus("Enter a valid email address to continue to secure checkout."); email.focus(); return; }
+    const phoneValue = phone?.value.trim() || "";
+    if (!phoneValue) { updateStatus("Enter a phone number so we can help if payment needs follow-up."); phone?.focus(); return; }
     let gift = null;
     if (purchaseMode === "gift") {
       const recipientName = giftName.value.trim();
@@ -567,7 +642,7 @@
       try { attribution = window.OBI_ANALYTICS?.attribution?.() || null; } catch {}
       let adConsent = false;
       try { adConsent = !navigator.globalPrivacyControl && navigator.doNotTrack !== "1" && window.doNotTrack !== "1" && localStorage.getItem("obi-ism.marketing-consent") === "yes"; } catch {}
-      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? (paystackQuote ? { quoted_total_minor: paystackQuote.total_minor } : {}) : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
+      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, phone: phoneValue, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? (paystackQuote ? { quoted_total_minor: paystackQuote.total_minor } : {}) : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
       const body = await response.json().catch(() => ({}));
       if (response.status === 409 && body.code === "price_review_required" && body.quote && Number.isSafeInteger(body.quote.total_minor)) {
         paystackQuote = body.quote;
@@ -642,12 +717,13 @@
         }
       }
       try {
-        sessionStorage.setItem("obi-ism.payment-draft", JSON.stringify({ savedAt: Date.now(), mode: purchaseMode, currency, email: value, readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
+        sessionStorage.setItem("obi-ism.payment-draft", JSON.stringify({ savedAt: Date.now(), mode: purchaseMode, currency, email: value, phone: phoneValue, readerName: readerName?.value || "", giftName: giftName?.value || "", giftEmail: giftEmail?.value || "", giftMessage: giftMessage?.value || "" }));
       } catch { /* Checkout itself remains available if storage is restricted. */ }
       try { window.OBI_ANALYTICS?.track("payment_initialized", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_opened", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("payment_handoff", { currency, mode: purchaseMode }); } catch {}
-      location.assign(body.url);
+      if (currency === "NGN") await openPaystackModal(body.url, body.sessionId, purchaseMode === "gift", body.accessCode);
+      else location.assign(body.url);
     } catch (error) {
       try { window.OBI_ANALYTICS?.track("payment_initialization_failed", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_failed", { currency, mode: purchaseMode }); } catch {}

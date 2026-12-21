@@ -36,6 +36,7 @@ async function checkoutHarness({ quoteFails = false, fee = 0 } = {}) {
   vm.runInNewContext(source, { window, document, location, navigator: {}, sessionStorage, localStorage, crypto: { getRandomValues: bytes => bytes }, URL, URLSearchParams, Intl, Number, Boolean, String, JSON, console });
   await new Promise(resolve => setImmediate(resolve));
   element('purchase-email').value = 'guest@example.test';
+  element('purchase-phone').value = '+2348012345678';
   await element('buy-edition').events.click();
   await new Promise(resolve => setImmediate(resolve));
   return { requests, events, location, elements };

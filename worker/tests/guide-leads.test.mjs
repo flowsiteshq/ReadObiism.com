@@ -56,13 +56,13 @@ test('sales checkout is the existing checkout and authentication return is restr
   }
   for (const id of ['mode-self','mode-gift','currency-ngn','currency-usd','buy-edition']) assert.ok(sales.includes(`id="${id}"`));
   assert.ok(sales.indexOf('id="edition"') < sales.indexOf('id="guide-signup"'), 'Checkout should come before the optional guide');
-  assert.ok(sales.includes('SUCCESS WILL TEST YOU'), 'Sales page should lead with Success will test you');
+  assert.ok(sales.includes('Did you know?'), 'Sales page should lead with the Did you know hook');
   assert.ok(sales.includes('PART IV'), 'Sales page should outline the four parts of the book');
   assert.ok(sales.includes('id="sales-sticky-bar"'), 'Sales page should include sticky mobile CTA bar');
   assert.ok(sales.includes('id="sales-hero-price"') && sales.includes('id="sales-final-price"'));
-  assert.equal((sales.match(/<details><summary>/g) || []).length, 3, 'FAQ should disclose device and purchase details on demand');
-  assert.match(sales, /What can Peter Obi's life teach you about(?:\s|<[^>]+>)*success\?/);
-  assert.match(sales, /A LIFE OBSERVED\. PRINCIPLES EXAMINED\. LESSONS TO APPLY\./);
+  assert.equal((sales.match(/<details><summary>/g) || []).length, 4, 'FAQ should disclose device and purchase details on demand');
+  assert.match(sales, /Did you know\?/);
+  assert.match(sales, /OBI-ISM · A BOOK ABOUT SUCCESS WITH CHARACTER/);
   assert.ok(!sales.includes('checkout-account-hint'), 'Guest checkout should not claim an account is required');
   assert.ok(sales.includes('id="signed-in-note" hidden'), 'Anonymous visitors must not see an account note');
   const source = await readFile(new URL('../../assets/js/custom/obi-api-checkout-20261119.js', import.meta.url), 'utf8');

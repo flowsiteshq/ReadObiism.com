@@ -3,17 +3,20 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import worker,{recordCheckoutCompletion,hasExpectedBookPayment} from '../dashboard-worker.js';
 import {hashDeviceToken} from '../api/src/security.js';
+import {paystackQuote} from '../api/src/paystack-fees.js';
 function database(){
  const raw=new DatabaseSync(':memory:');
  return {raw,exec:async sql=>raw.exec(sql),prepare(sql){const q={sql,args:[],bind(...a){q.args=a;return q},first:async()=>raw.prepare(sql).get(...q.args)||null,all:async()=>({results:raw.prepare(sql).all(...q.args)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...q.args).changes)}})};return q},batch:async statements=>{raw.exec('BEGIN');try{const result=statements.map(s=>({meta:{changes:Number(raw.prepare(s.sql).run(...s.args).changes)}}));raw.exec('COMMIT');return result}catch(e){raw.exec('ROLLBACK');throw e}}};
 }
 const request=(url,body)=>new Request('https://readobiism.com'+url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 test('Read Along checkout uses the fixed annual Stripe price and recurring interval, grants entitlement only after paid checkout',async()=>{
- const db=database(),env={OBI_DB:db,OBI_STRIPE_SECRET_KEY:'sk_test_fixture'},token='a'.repeat(48),hash=await hashDeviceToken(token),id='cs_test_'+ 'b'.repeat(24),orig=globalThis.fetch;
- let form;
- globalThis.fetch=async(url,opts)=>{assert.match(String(url),/stripe\.com\/v1\/checkout\/sessions/);form=opts.body;return Response.json({id,url:'https://checkout.stripe.com/test'})};
+ const db=database(),env={OBI_DB:db,OBI_STRIPE_SECRET_KEY:'sk_test_fixture',PAYSTACK_SECRET_KEY:'sk_test_fixture'},token='a'.repeat(48),hash=await hashDeviceToken(token),id='cs_test_'+ 'b'.repeat(24),orig=globalThis.fetch;
+ let form, paystackInit;
+ globalThis.fetch=async(url,opts)=>{if(/stripe\.com\/v1\/checkout\/sessions/.test(String(url))){form=opts.body;return Response.json({id,url:'https://checkout.stripe.com/test'})}if(/paystack\.co\/transaction\/initialize/.test(String(url))){paystackInit=JSON.parse(opts.body);return Response.json({status:true,data:{authorization_url:'https://checkout.paystack.com/test',access_code:'acc_test'}})}throw Error('Unexpected provider '+url)};
  try{
- const bad=await worker.fetch(request('/api/checkout',{plan:'read_along',currency:'NGN',email:'reader@example.test',device_token:token}),env);assert.equal(bad.status,400);
+ const quote=paystackQuote(999500);
+ const quoteResponse=await worker.fetch(new Request('https://readobiism.com/api/paystack/quote?plan=read_along&quantity=1'),env);assert.equal(quoteResponse.status,200);assert.deepEqual((await quoteResponse.json()).total_minor,quote.total_minor);
+ const ngn=await worker.fetch(request('/api/checkout',{plan:'read_along',currency:'NGN',email:'reader@example.test',phone:'+2348012345678',device_token:token,quoted_total_minor:quote.total_minor}),env);assert.equal(ngn.status,200,await ngn.clone().text());assert.equal(paystackInit.amount,quote.total_minor);assert.equal(paystackInit.metadata.product_sku,'obi_ism_read_along_annual');
  const ok=await worker.fetch(request('/api/checkout',{plan:'read_along',currency:'USD',email:'reader@example.test',device_token:token,quoted_unit_minor:1495}),env);assert.equal(ok.status,200,await ok.clone().text());assert.equal(form.get('mode'),'subscription');assert.equal(form.get('line_items[0][price_data][unit_amount]'),'1495');assert.equal(form.get('line_items[0][price_data][recurring][interval]'),'year');assert.equal(form.get('payment_intent_data[metadata][product_sku]'),null);assert.equal(db.raw.prepare('SELECT count(*) n FROM purchases').get().n,0);
  const session={id,mode:'subscription',subscription:'sub_readalong',customer:'cus_readalong',payment_status:'paid',currency:'usd',amount_total:1495,metadata:{product_sku:'obi_ism_read_along_annual',price_minor:'1495',device_hash:hash,purchaser_email:'reader@example.test'}};
  assert.equal(hasExpectedBookPayment({...session,amount_total:995}),false);assert.equal(hasExpectedBookPayment({...session,payment_status:'unpaid'}),false);assert.equal(hasExpectedBookPayment(session),true);

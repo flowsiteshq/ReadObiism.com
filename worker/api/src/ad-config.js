@@ -1,4 +1,4 @@
-﻿import { ensurePricing } from './pricing-store.js';
+import { ensurePricing } from './pricing-store.js';
 const keys=['ad_meta_pixel','ad_google_id','ad_google_purchase_label'];
 export async function adConfig(env){await ensurePricing(env);const res=await env.OBI_DB.prepare('SELECT key,value FROM site_settings WHERE key IN (?,?,?)').bind(...keys).all();const map=new Map(res.results.map(r=>[r.key,r.value]));return {metaPixel:map.has(keys[0])?map.get(keys[0]):'1186883053238715',googleId:map.get(keys[1])||'',googlePurchaseLabel:map.get(keys[2])||''};}
 // Admin-only status: a configured token must not imply that paused CAPI is active.

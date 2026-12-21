@@ -51,7 +51,7 @@ test('guest checkout can initialize Paystack and Stripe without pre-payment acco
   };
   try {
     for (const currency of ['NGN','USD']) {
-      const res=await worker.fetch(new Request('https://readobiism.com/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'buyer@example.test',device_token:'b'.repeat(48),currency})}),env);
+      const res=await worker.fetch(new Request('https://readobiism.com/api/checkout',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'buyer@example.test',phone:'08012345678',device_token:'b'.repeat(48),currency})}),env);
       assert.equal(res.status,200,await res.clone().text());
       const checkout=await res.json();
       assert.equal(checkout.currency,currency);
@@ -59,6 +59,8 @@ test('guest checkout can initialize Paystack and Stripe without pre-payment acco
     assert.equal(calls.length,2);
     assert.match(calls[0].url,/api\.paystack\.co\/transaction\/initialize/);
     assert.match(calls[1].url,/api\.stripe\.com\/v1\/checkout\/sessions/);
+    assert.equal(db.raw.prepare('SELECT phone FROM marketing_leads WHERE email=?').get('buyer@example.test').phone, '+2348012345678');
+    assert.equal(db.raw.prepare("SELECT COUNT(*) AS count FROM marketing_lead_activity WHERE email=? AND event='checkout_attempt'").get('buyer@example.test').count, 2);
   } finally {
     globalThis.fetch=previous;
   }

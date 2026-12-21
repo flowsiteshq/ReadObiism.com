@@ -1,6 +1,6 @@
 // Public homepage motion controls and optional editorial entrance transitions.
 (() => {
-  const portrait = document.querySelector('.hero .portrait');
+  const portrait = document.querySelector('.hero .portrait, .sales-hero .portrait');
   const video = document.getElementById('hero-video');
   const motion = document.getElementById('motion-control');
   const hidePortrait = () => portrait?.classList.add('is-unavailable');

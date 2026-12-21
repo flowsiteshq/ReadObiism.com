@@ -4,7 +4,7 @@ import { newsletterUnsubscribe, processNewsletterQueue, newsletterPreferences } 
 import { ensureTransferPayments, transferQuote, startTransferPayment, verifyTransferPayment, validOrder } from './api/src/transfer-payments.js';
 import { recordAnalytics } from './api/src/analytics.js';
 import { requestGuide, unsubscribeGuide, processGuideQueue } from './api/src/guide-leads.js';
-import { captureMarketingLead, markMarketingLeadPurchased, facebookLeadWebhook, marketingLeadStatus } from './api/src/marketing-leads.js';
+import { captureMarketingLead, recordCheckoutLead, markMarketingLeadPurchased, facebookLeadWebhook, marketingLeadStatus } from './api/src/marketing-leads.js';
 import { sanitizeAttribution, purchaseEventId, saveOrderAttribution, dispatchMetaCapiPurchase, mayReportPurchase, saveMetaContext, cleanupMetaContext } from './api/src/meta-capi.js';
 import { validDeviceToken, validSessionId } from "./api/src/validation.js";
 import { hashDeviceToken, same } from "./api/src/security.js";
@@ -52,6 +52,7 @@ const NAIRA_PRICE = NGN_PRICE_KOBO / 100;
 const EVENT = "checkout.session.completed";
 const READ_ALONG_SKU = "obi_ism_read_along_annual";
 const READ_ALONG_PRICE = 1495;
+const READ_ALONG_NGN_PRICE = 999500;
 const READ_ALONG_AUTO_RENEW = true;
 const NARRATOR_VOICE_ID = "F18yf5BixLZCvKiiW0yJ"; // Steven — West African Narrator
 // Transfers are free for the configured period following purchase.
@@ -1591,6 +1592,10 @@ async function checkout(request, env) {
   const signedIn = await accountFromRequest(request, env);
   const suppliedReceiptEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
   const receiptEmail = suppliedReceiptEmail || signedIn?.email || "";
+  const suppliedPhone = typeof body.phone === "string" ? body.phone.trim() : "";
+  const phone = normalizePhone(suppliedPhone || signedIn?.phone || "");
+  if (suppliedPhone && !phone)
+    return reply({ error: "Enter a valid phone number with country code." }, request, { status: 400 });
   if (!validReceiptEmail(receiptEmail)) {
     return reply({ error: "Enter a real email address for your payment receipt." }, request, {
       status: 400,
@@ -1619,9 +1624,9 @@ async function checkout(request, env) {
         }
       : null;
   const readAlong = body.plan === "read_along";
-  if (readAlong && (String(currency).toUpperCase() !== "USD" || gift)) return reply({error:"Read Along is an individual USD annual plan."},request,{status:400});
+  if (readAlong && (!["USD", "NGN"].includes(String(currency).toUpperCase()) || gift)) return reply({error:"The Premium Package is an individual annual plan."},request,{status:400});
   const features = await getFeatureFlags(env);
-  if (readAlong && !features.read_along) return reply({error:"Read Along purchases are temporarily unavailable."},request,{status:503});
+  if (readAlong && !features.read_along) return reply({error:"Premium Package purchases are temporarily unavailable."},request,{status:503});
   if (!readAlong && !features.single_purchase) {
     return reply({ error: "Single-edition purchases are temporarily unavailable." }, request, {
       status: 503,
@@ -1677,7 +1682,7 @@ async function checkout(request, env) {
           const sub=await r.json();block=!(r.ok&&sub.id===existingPlan.subscription_id&&["canceled","incomplete_expired"].includes(sub.status));
         }catch{}
       }
-      if(block)return reply({error:"A Read Along membership already exists for this account. Open your reader or contact support to manage it."},request,{status:409});
+      if(block)return reply({error:"A Premium Package membership already exists for this account. Open your reader or contact support to manage it."},request,{status:409});
     }
   }
   if (!readAlong && activeEdition && body.confirm_duplicate !== true) {
@@ -1714,10 +1719,13 @@ async function checkout(request, env) {
       applyPromotion(pricing),
       cleanReaderName,
       purchaserEmail,
+      phone,
       body.quoted_total_minor,
       features.paystack_processing_charge,
       attribution,
       adConsent,
+      readAlong ? READ_ALONG_SKU : SKU,
+      readAlong ? READ_ALONG_NGN_PRICE : null,
     );
   }
 
@@ -1734,6 +1742,7 @@ async function checkout(request, env) {
     "metadata[product_sku]": SKU,
     "metadata[purchaser_email]": purchaserEmail,
     "metadata[receipt_email]": receiptEmail,
+    "metadata[phone]": phone,
     "metadata[device_hash]": deviceHash,
     "metadata[price_minor]": String(usdMinor),
     "payment_intent_data[metadata][product_sku]": SKU,
@@ -1747,7 +1756,7 @@ async function checkout(request, env) {
   });
   if (readAlong) {
     form.set("metadata[product_sku]", READ_ALONG_SKU);
-    form.set("line_items[0][price_data][product_data][name]", "OBI-ISM Read Along — ebook and audio annual membership");
+    form.set("line_items[0][price_data][product_data][name]", "OBI-ISM Premium Package: Audio/Text — annual membership");
     form.set("cancel_url", `${origin}/checkout.html?plan=read_along&purchase=cancelled#edition`);
     if (READ_ALONG_AUTO_RENEW) {
       form.set("mode","subscription");
@@ -1767,6 +1776,7 @@ async function checkout(request, env) {
     form.set("metadata[reader_name]", cleanReaderName);
     if (!readAlong || !READ_ALONG_AUTO_RENEW) form.set("payment_intent_data[metadata][reader_name]", cleanReaderName);
   }
+  if (phone && (!readAlong || !READ_ALONG_AUTO_RENEW)) form.set("payment_intent_data[metadata][phone]", phone);
   if (gift) {
     form.set("success_url", `${origin}/gift-confirmation?session_id={CHECKOUT_SESSION_ID}`);
     form.set("cancel_url", `${origin}${returnPage}?purchase=cancelled&gift=1#edition`);
@@ -1777,6 +1787,16 @@ async function checkout(request, env) {
     form.set("metadata[gift_message]", gift.message);
     form.set("payment_intent_data[metadata][gift_code]", gift.code);
   }
+  await recordCheckoutLead(env, {
+    email: receiptEmail,
+    phone,
+    name: cleanReaderName,
+    provider: "stripe",
+    currency: "USD",
+    mode: gift ? "gift" : "self",
+    amountMinor: usdMinor,
+    attribution,
+  });
   const response = await fetch("https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: {
@@ -1814,28 +1834,43 @@ async function paystackCheckout(
   pricing = null,
   readerName = "",
   purchaserEmail = email,
+  phone = "",
   quotedTotal = undefined,
   processingChargeEnabled = true,
   attribution = null,
   adConsent = false,
+  productSku = SKU,
+  fixedBaseMinor = null,
 ) {
   if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_"))
     return reply({ error: "Naira checkout is not configured" }, request, { status: 503 });
-  const baseMinor = pricing?.sale?.NGN?.minor || pricing?.NGN?.minor || NAIRA_PRICE * 100;
+  const baseMinor = Number.isSafeInteger(fixedBaseMinor) && fixedBaseMinor > 0
+    ? fixedBaseMinor
+    : pricing?.sale?.NGN?.minor || pricing?.NGN?.minor || NAIRA_PRICE * 100;
   const quote = paystackQuote(baseMinor, 1, processingChargeEnabled);
   if (quotedTotal === undefined && quote.fee_minor > 0)
     return reply({ error: "Review the secure payment total before continuing.", code: "price_review_required", requires_confirmation: true, quote }, request, { status: 409 });
   if (quotedTotal !== undefined && (!Number.isSafeInteger(quotedTotal) || quotedTotal !== quote.total_minor))
     return reply({ error: "The Paystack total changed. Refresh the page and review the updated price before continuing.", code: "price_changed", quote }, request, { status: 409 });
   const ngnMinor = quote.total_minor;
+  await recordCheckoutLead(env, {
+    email,
+    phone,
+    name: readerName,
+    provider: "paystack",
+    currency: "NGN",
+    mode: gift ? "gift" : "self",
+    amountMinor: ngnMinor,
+    attribution,
+  });
 
   const reference = paystackReference();
   const checkoutStartedAt = new Date().toISOString();
   const deviceHash = await hashDeviceToken(deviceToken);
   const origin = localPaystackTest(request, env) ? "http://127.0.0.1:5514" : publicOrigin(env);
   const callback = gift
-    ? `${origin}/gift-confirmation?session_id=${reference}`
-    : `${origin}/reader?session_id=${reference}`;
+    ? `${origin}/payment-return?session_id=${reference}&gift=1`
+    : `${origin}/payment-return?session_id=${reference}`;
 
   const response = await fetch(`${paystackApi(env)}/transaction/initialize`, {
     method: "POST",
@@ -1850,9 +1885,10 @@ async function paystackCheckout(
       reference,
       callback_url: callback,
       metadata: {
-        product_sku: SKU,
+        product_sku: productSku,
         purchaser_email: purchaserEmail,
         receipt_email: email,
+        phone,
         device_hash: deviceHash,
         provider: "paystack",
         price_minor: String(ngnMinor),
@@ -1879,7 +1915,7 @@ async function paystackCheckout(
     const account = await accountFromRequest(request, env).catch(() => null);
     console.error("Paystack checkout initialization failed", {
       request_id: reference,
-      product: SKU,
+      product: productSku,
       currency: "NGN",
       amount_minor: ngnMinor,
       user: account?.id || "guest",
@@ -1903,6 +1939,7 @@ async function paystackCheckout(
       currency: "NGN",
       amount: ngnMinor / 100,
       quote,
+      accessCode: result.data.access_code || "",
     },
     request,
   );
@@ -2101,13 +2138,14 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
   if (String(metadata?.gift) === "1" && !gift) {
     return reply({ error: "Gift payment metadata is incomplete. Contact support." }, request, { status: 400 });
   }
-  if (metadata?.product_sku !== SKU || !/^[a-f0-9]{64}$/.test(metadata?.device_hash || "")) {
+  const premium = metadata?.product_sku === READ_ALONG_SKU;
+  if (![SKU, READ_ALONG_SKU].includes(metadata?.product_sku) || !/^[a-f0-9]{64}$/.test(metadata?.device_hash || "")) {
     return reply({ error: "Payment metadata does not match the edition." }, request, {
       status: 400,
     });
   }
   const now = new Date().toISOString();
-  const expiresAt = accessExpiry(await getAccessDays(env), new Date(now));
+  const expiresAt = premium ? accessExpiry(365, new Date(now)) : accessExpiry(await getAccessDays(env), new Date(now));
   const editionNo = (await liveEdition(env))?.edition_no || 1;
   await env.OBI_DB.batch([
     env.OBI_DB.prepare(
@@ -2119,7 +2157,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
       readerName,
       Number(tx.amount),
       "NGN",
-      SKU,
+      premium ? READ_ALONG_SKU : SKU,
       "active",
       now,
       expiresAt,
@@ -2130,7 +2168,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
     ).bind(reference, gift ? "UNBOUND" : metadata.device_hash, now),
   ]);
   await saveOrderAttribution(env, reference, gift ? "gift" : "self", metadata, now);
-  if (!existing) await markMarketingLeadPurchased(env, email, { product: SKU, currency: "NGN", amount_minor: Number(tx.amount), provider: "paystack", granted_at: now, reference }).catch(() => {});
+  if (!existing) await markMarketingLeadPurchased(env, email, { product: premium ? READ_ALONG_SKU : SKU, currency: "NGN", amount_minor: Number(tx.amount), provider: "paystack", granted_at: now, reference }).catch(() => {});
   if (!existing && String(metadata?.ad_consent || "") === "1" && Number(tx.amount) > 0) {
     await dispatchMetaCapiPurchase(env, {
       orderId: reference,
@@ -2219,7 +2257,7 @@ async function recordCheckoutCompletion(event, env) {
   ]);
   if (premium && session.mode === "subscription") await env.OBI_DB.prepare("INSERT OR IGNORE INTO read_along_subscriptions (subscription_id,checkout_session_id,customer_id) VALUES (?,?,?)").bind(session.subscription,session.id,typeof session.customer === "string" ? session.customer : "").run();
   await saveOrderAttribution(env, session.id, gift ? "gift" : "self", session.metadata, now);
-  if (result[1]?.meta?.changes) await markMarketingLeadPurchased(env, email, { product: SKU, currency: "USD", amount_minor: Number(amountCents), provider: "stripe", granted_at: now, reference: session.id }).catch(() => {});
+  if (result[1]?.meta?.changes) await markMarketingLeadPurchased(env, email, { product: premium ? READ_ALONG_SKU : SKU, currency: "USD", amount_minor: Number(amountCents), provider: "stripe", granted_at: now, reference: session.id }).catch(() => {});
   if (result[1]?.meta?.changes && String(session.metadata?.ad_consent || "") === "1" && Number(amountCents) > 0) {
     await dispatchMetaCapiPurchase(env, {
       orderId: session.id,
@@ -3301,7 +3339,7 @@ async function narration(request, env) {
   if (!validSessionId(sessionId) || !validDeviceToken(deviceToken) || !sectionId || !Number.isInteger(index) || index < 0)
     return reply({error:"Invalid narration request"},request,{status:400});
   const purchase = await activePurchase(env,sessionId);
-  if (purchase?.product_sku !== READ_ALONG_SKU) return reply({error:"Active Read Along membership required"},request,{status:403});
+  if (purchase?.product_sku !== READ_ALONG_SKU) return reply({error:"Active Premium Package membership required"},request,{status:403});
   const authorization = await authorizeReaderDevice(request,env,sessionId,deviceToken);
   if (!authorization) return reply({error:"Reader is not authorized on this device"},request,{status:403});
   const section = await env.OBI_DB.prepare("SELECT paragraphs_json FROM book_sections WHERE section_id=?").bind(sectionId).first();
@@ -3775,10 +3813,13 @@ async function handleRequest(request, env) {
     let amountMinor = null;
     try {
       const basePricing = await getPricing(env);
+      const premiumPlan = query.get('plan') === 'read_along' && quantity === 1 && discount === 0;
       const editionPricing = query.get('promotion') === 'edition' && quantity === 1
         ? applyPromotion(basePricing)
         : { ...basePricing, sale: null };
-      const unit = Math.round((editionPricing.sale?.NGN || editionPricing.NGN).minor * (100 - discount) / 100);
+      const unit = premiumPlan
+        ? READ_ALONG_NGN_PRICE
+        : Math.round((editionPricing.sale?.NGN || editionPricing.NGN).minor * (100 - discount) / 100);
       amountMinor = unit * quantity;
       const quote = paystackQuote(unit, quantity, await isFeatureEnabled(env, "paystack_processing_charge"));
       return reply(quote, request);

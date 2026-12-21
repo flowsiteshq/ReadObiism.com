@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleAdminAuth } from '../api/src/admin-auth.js';
 const env = db => ({ OBI_DB: db, OBI_ADMIN_EMAIL: 'admin@example.test', OBI_ADMIN_PASSWORD: 'a'.repeat(32) });

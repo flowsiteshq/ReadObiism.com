@@ -8,6 +8,144 @@
   const heroDiscount = document.getElementById('sales-hero-discount');
   const finalPrice = document.getElementById('sales-final-price');
 
+  function mountHeroStory() {
+    const heading = document.getElementById('sales-hero-typing');
+    const factText = document.getElementById('sales-fact-text');
+    const factSource = document.getElementById('sales-fact-source');
+    if (!heading || !factText || !factSource) return;
+
+    const prefix = heading.querySelector('[data-typing-prefix]');
+    const emphasis = heading.querySelector('[data-typing-emphasis]');
+    const caret = heading.querySelector('.sales-typing-caret');
+    const facts = [
+      {
+        text: 'Peter Obi served two terms as Governor of Anambra State. OBI-ISM asks what a public life can teach us about responsibility, character, and success.',
+        source: 'Explore the source',
+        href: 'https://researchbriefings.files.parliament.uk/documents/CBP-9738/CBP-9738.pdf#page=8',
+      },
+      {
+        text: 'Before public office, he built a career in business and banking — a useful lens on money, stewardship, and long-term thinking.',
+        source: 'Explore the source',
+        href: 'https://nigeriareposit.nln.gov.ng/server/api/core/bitstreams/b7f5e122-d96d-4922-be8e-46ab8c01baaf/content#page=39',
+      },
+      {
+        text: 'His national journey has included a vice-presidential run in 2019 and a presidential run in 2023. The book looks beyond the headlines to the principles.',
+        source: 'Explore the source',
+        href: 'https://researchbriefings.files.parliament.uk/documents/CBP-9738/CBP-9738.pdf#page=8',
+      },
+      {
+        text: 'The 2023 election record lists Peter Obi among Nigeria’s presidential candidates — a public life many readers already have questions about.',
+        source: 'View the INEC list',
+        href: 'https://wp1.inecnigeria.org/wp-content/uploads/2022/09/Final-List-of-Candidates-for-National-Elections-1.pdf#page=3',
+      },
+    ];
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const originalPrefix = prefix?.textContent || '';
+    const originalEmphasis = emphasis?.textContent || '';
+
+    if (prefix && emphasis && !reduceMotion) {
+      prefix.textContent = '';
+      emphasis.textContent = '';
+      let prefixIndex = 0;
+      let emphasisIndex = 0;
+      const typeHeading = () => {
+        if (prefixIndex <= originalPrefix.length) {
+          prefix.textContent = originalPrefix.slice(0, prefixIndex++);
+          window.setTimeout(typeHeading, 34);
+          return;
+        }
+        if (emphasisIndex <= originalEmphasis.length) {
+          emphasis.textContent = originalEmphasis.slice(0, emphasisIndex++);
+          window.setTimeout(typeHeading, 42);
+          return;
+        }
+        caret?.classList.add('is-complete');
+      };
+      typeHeading();
+    } else {
+      caret?.classList.add('is-complete');
+    }
+
+    let factIndex = 0;
+    const showFact = (nextIndex) => {
+      const fact = facts[nextIndex];
+      const panel = factText.closest('.sales-did-you-know');
+      const update = () => {
+        factText.textContent = fact.text;
+        factSource.textContent = fact.source;
+        factSource.href = fact.href;
+        panel?.classList.remove('is-changing');
+      };
+      if (reduceMotion) {
+        update();
+        return;
+      }
+      panel?.classList.add('is-changing');
+      window.setTimeout(update, 220);
+    };
+    window.setInterval(() => {
+      factIndex = (factIndex + 1) % facts.length;
+      showFact(factIndex);
+    }, 5600);
+  }
+  mountHeroStory();
+
+  function mountBookPreview() {
+    const preview = document.querySelector('#preface .preface-preview');
+    if (!preview || preview.dataset.bookMounted === 'true') return;
+    preview.dataset.bookMounted = 'true';
+    preview.classList.add('sales-book-preview');
+
+    const interior = document.createElement('div');
+    interior.className = 'sales-book-interior';
+    while (preview.firstChild) interior.append(preview.firstChild);
+
+    const cover = document.createElement('button');
+    cover.type = 'button';
+    cover.className = 'sales-book-cover';
+    cover.setAttribute('aria-label', 'Open the OBI-ISM preface preview');
+    cover.innerHTML = '<span class="sales-book-cover-frame"><img src="/assets/images/obi_ism_book_cover.png" alt="OBI-ISM book cover"></span><span class="sales-book-cover-copy"><strong>A LIVE PREVIEW</strong><small>Read the preface inside</small></span>';
+
+    const controls = document.createElement('div');
+    controls.className = 'sales-book-controls';
+    controls.innerHTML = '<span class="sales-book-live"><i aria-hidden="true"></i> LIVE PREVIEW · PREFACE</span><button type="button" data-book-open>OPEN THE BOOK</button><button type="button" data-book-close hidden>CLOSE BOOK</button>';
+
+    preview.append(cover, interior, controls);
+    const openButton = controls.querySelector('[data-book-open]');
+    const closeButton = controls.querySelector('[data-book-close]');
+    const setOpen = (open) => {
+      preview.classList.toggle('is-open', open);
+      cover.setAttribute('aria-hidden', String(open));
+      cover.tabIndex = open ? -1 : 0;
+      openButton.hidden = open;
+      closeButton.hidden = !open;
+      if (open && preface) preface.open = true;
+      if (!open) cover.focus({ preventScroll: true });
+    };
+    const requestOpen = () => {
+      const leadGate = window.OBI_PREFACE_LEAD_GATE;
+      if (leadGate?.open) {
+        leadGate.open({
+          source: 'sales_book_preview',
+          leadMagnet: 'book_preview',
+          onProceed: () => setOpen(true),
+        });
+        return;
+      }
+      setOpen(true);
+    };
+    cover.addEventListener('click', requestOpen);
+    openButton.addEventListener('click', requestOpen);
+    closeButton.addEventListener('click', () => setOpen(false));
+    preview.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && preview.classList.contains('is-open')) {
+        event.preventDefault();
+        setOpen(false);
+      }
+    });
+  }
+  mountBookPreview();
+
   async function loadPrice() {
     if (!heroPrice && !finalPrice && !priceStatus) return;
     if (priceStatus) {
