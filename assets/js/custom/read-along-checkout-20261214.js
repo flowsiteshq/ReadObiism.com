@@ -15,6 +15,10 @@
   chooser.hidden = true;
   chooser.innerHTML = '<div class="edition-plan-selector" role="group" aria-label="Choose your edition"><button type="button" data-plan="ebook" aria-pressed="true"><strong>Digital edition</strong><small>Read the complete book</small></button><button type="button" data-plan="read_along" aria-pressed="false"><strong>PREMIUM PACKAGE</strong><small>Audio/Text · <span data-premium-chooser-price>₦9,995 NGN / year</span></small></button></div>';
 
+  const standardPlan = chooser.querySelector('[data-plan="ebook"]');
+  standardPlan.querySelector('strong').textContent = 'STANDARD PACKAGE';
+  standardPlan.querySelector('small').innerHTML = 'Text Only · &#8358;6,995 / $9.95';
+
   const annual = document.createElement('aside');
   annual.className = 'purchase-box read-along-checkout';
   annual.hidden = true;
