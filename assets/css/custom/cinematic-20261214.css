@@ -86,7 +86,7 @@
 .cinematic-home .purchase-mode,.cinematic-home .currency-switch{border-radius:3px;background:#ebe5d9;padding:4px}
 .cinematic-home .purchase-mode button,.cinematic-home .currency-option{border-radius:2px;min-height:40px;letter-spacing:.06em}
 .cinematic-home .purchase-mode button[aria-pressed=true],.cinematic-home .currency-option[aria-pressed=true]{background:#153b2a;color:#f0d7a4}
-.cinematic-home #purchase-email,.cinematic-home #reader-name,.cinematic-home .gift-field input{border-radius:3px;min-height:46px}
+.cinematic-home #purchase-email,.cinematic-home #purchase-phone,.cinematic-home #reader-name,.cinematic-home .gift-field input{border-radius:3px;min-height:46px}
 .cinematic-home .purchase-button{border-radius:3px;min-height:52px;letter-spacing:.08em;border:1px solid #a58040}
 .cinematic-home .signed-in-note{background:#f7f1e4;color:#173b29}
 .cinematic-home .footer,.cinematic-home .legal-bar{background:#090f0c}

@@ -2,11 +2,6 @@
   const form = document.getElementById('guide-form');
   const status = document.getElementById('guide-status');
   const preface = document.getElementById('preface-text');
-  const priceStatus = document.getElementById('sales-price-status');
-  const heroPrice = document.getElementById('sales-hero-price');
-  const heroOriginalPrice = document.getElementById('sales-hero-original-price');
-  const heroDiscount = document.getElementById('sales-hero-discount');
-  const finalPrice = document.getElementById('sales-final-price');
 
   function mountHeroStory() {
     const heading = document.getElementById('sales-hero-typing');
@@ -90,6 +85,75 @@
   }
   mountHeroStory();
 
+  function mountSalesCarousel() {
+    const root = document.querySelector('[data-sales-carousel]');
+    const viewport = root?.querySelector('[data-carousel-viewport]');
+    const slides = [...(root?.querySelectorAll('[data-carousel-slide]') || [])];
+    const dots = [...(root?.querySelectorAll('[data-carousel-dot]') || [])];
+    const status = root?.querySelector('[data-carousel-status]');
+    if (!root || !viewport || slides.length < 2) return;
+
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let current = 0;
+    let autoTimer = null;
+    let carouselVisible = true;
+    let userInteracting = false;
+    const setCurrent = (next, shouldScroll = false) => {
+      current = (next + slides.length) % slides.length;
+      slides.forEach((slide, index) => slide.setAttribute('aria-current', String(index === current)));
+      dots.forEach((dot, index) => dot.setAttribute('aria-selected', String(index === current)));
+      if (status) status.textContent = `${current + 1} / ${slides.length}`;
+      if (shouldScroll) {
+        slides[current].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest', inline: 'start' });
+      }
+    };
+    root.querySelector('[data-carousel-prev]')?.addEventListener('click', () => setCurrent(current - 1, true));
+    root.querySelector('[data-carousel-next]')?.addEventListener('click', () => setCurrent(current + 1, true));
+    dots.forEach((dot, index) => dot.addEventListener('click', () => setCurrent(index, true)));
+    viewport.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); setCurrent(current - 1, true); }
+      if (event.key === 'ArrowRight') { event.preventDefault(); setCurrent(current + 1, true); }
+    });
+    const stopAuto = () => {
+      if (autoTimer) window.clearInterval(autoTimer);
+      autoTimer = null;
+    };
+    const startAuto = () => {
+      stopAuto();
+      if (reduceMotion || document.hidden || !carouselVisible || userInteracting) return;
+      autoTimer = window.setInterval(() => setCurrent(current + 1, true), 6000);
+    };
+    root.addEventListener('mouseenter', () => { userInteracting = true; stopAuto(); });
+    root.addEventListener('mouseleave', () => { userInteracting = false; startAuto(); });
+    root.addEventListener('focusin', () => { userInteracting = true; stopAuto(); });
+    root.addEventListener('focusout', (event) => {
+      if (!root.contains(event.relatedTarget)) { userInteracting = false; startAuto(); }
+    });
+    root.addEventListener('pointerdown', () => { userInteracting = true; stopAuto(); }, { passive: true });
+    root.addEventListener('pointerup', () => {
+      window.setTimeout(() => { userInteracting = false; startAuto(); }, 8000);
+    }, { passive: true });
+    document.addEventListener('visibilitychange', () => document.hidden ? stopAuto() : startAuto());
+    if ('IntersectionObserver' in window) {
+      const observer = new IntersectionObserver((entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+            setCurrent(slides.indexOf(entry.target));
+          }
+        });
+      }, { root: viewport, threshold: [0.6] });
+      slides.forEach((slide) => observer.observe(slide));
+      const pageObserver = new IntersectionObserver((entries) => {
+        carouselVisible = Boolean(entries[0]?.isIntersecting);
+        if (carouselVisible) startAuto(); else stopAuto();
+      }, { threshold: 0.2 });
+      pageObserver.observe(root);
+    }
+    setCurrent(0);
+    startAuto();
+  }
+  mountSalesCarousel();
+
   function mountBookPreview() {
     const preview = document.querySelector('#preface .preface-preview');
     if (!preview || preview.dataset.bookMounted === 'true') return;
@@ -145,55 +209,6 @@
     });
   }
   mountBookPreview();
-
-  async function loadPrice() {
-    if (!heroPrice && !finalPrice && !priceStatus) return;
-    if (priceStatus) {
-      priceStatus.hidden = true;
-      priceStatus.textContent = '';
-    }
-    try {
-      const data = await (window.OBI_PRICING_PROMISE || window.OBI_REFRESH_PRICING?.());
-      const sale = data.promotion?.active ? data.sale : null;
-      const originalNgn = data.NGN;
-      const originalUsd = data.USD;
-      const ngn = sale?.NGN || data.NGN;
-      const usd = sale?.USD || data.USD;
-      if (!ngn?.formatted || !usd?.formatted || !Number.isInteger(data.accessDays)) throw new Error();
-      if (heroPrice) heroPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD`;
-      const promotionActive = Boolean(data.promotion?.active && sale?.NGN && sale?.USD);
-      if (heroOriginalPrice) {
-        heroOriginalPrice.textContent = `${originalNgn.formatted} NGN or ${originalUsd.formatted} USD`;
-        heroOriginalPrice.hidden = !promotionActive;
-      }
-      if (heroDiscount) {
-        heroDiscount.textContent = promotionActive ? `${data.promotion.percent}% OFF` : '';
-        heroDiscount.hidden = !promotionActive;
-      }
-      if (finalPrice) finalPrice.textContent = `${ngn.formatted} NGN or ${usd.formatted} USD · ${data.accessDays}-day digital access`;
-      const accessEl = document.getElementById('sales-access-duration');
-      if (accessEl) accessEl.textContent = `Access lasts ${data.accessDays} days from purchase.`;
-      const transferStatus = document.getElementById('sales-transfer-status');
-      document.body.classList.add('sales-price-ready');
-      if (transferStatus) transferStatus.textContent = "Sign in on another device to continue reading. No transfer fees.";
-    } catch {
-      if (heroPrice) heroPrice.textContent = 'Current price unavailable';
-      if (finalPrice) finalPrice.textContent = 'Current price unavailable';
-      if (priceStatus) {
-        priceStatus.hidden = false;
-        priceStatus.textContent = 'Live pricing could not be confirmed. ';
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.textContent = 'Try again';
-        retry.addEventListener('click', () => {
-          window.OBI_PRICING_PROMISE = null;
-          void loadPrice();
-        });
-        priceStatus.append(retry);
-      }
-    }
-  }
-  void loadPrice();
 
   document.querySelectorAll('a[href="#preface"]').forEach((link) =>
     link.addEventListener('click', () => {
