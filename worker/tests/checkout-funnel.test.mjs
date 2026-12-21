@@ -8,6 +8,50 @@ const storage = () => {
   return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, String(value)), removeItem: key => values.delete(key) };
 };
 
+test('Paystack return retries confirmation and activates the verified reference, or returns a failed attempt to checkout', async () => {
+  const source = await readFile(new URL('../../assets/js/custom/paystack-return.js', import.meta.url), 'utf8');
+  for (const [status, gift, expected] of [
+    ['paid', false, '/reader?session_id=obi_abcdefghijklmnop'],
+    ['paid', true, '/gift-confirmation?session_id=obi_abcdefghijklmnop'],
+    ['failed', false, '/checkout?purchase=cancelled'],
+  ]) {
+    const elements = new Map();
+    const document = { getElementById(id) {
+      if (!elements.has(id)) elements.set(id, { showModal() {}, addEventListener(name, fn) { this[name] = fn; }, focus() {}, reportValidity() { return true; } });
+      return elements.get(id);
+    } };
+    const responses = [{ status: 'unconfirmed' }, { status, gift, activationMode: 'register', email: 'buyer@example.test' }];
+    const localStorage = storage();
+    localStorage.setItem('obi-ism.reader-device.obi_abcdefghijklmnop', 'checkout-token');
+    const location = { search: '?session_id=obi_abcdefghijklmnop', replace(url) { this.destination = url; } };
+    const fetch = async (path, options) => {
+      if (path === '/api/account/register') {
+        assert.deepEqual(JSON.parse(options.body), { activation_reference: 'obi_abcdefghijklmnop', email: 'buyer@example.test', device_token: 'checkout-token', password: '01234567' });
+        return Response.json({ access: true, verificationRequired: false });
+      }
+      assert.equal(path, '/api/paystack/status');
+      assert.deepEqual(JSON.parse(options.body), { reference: 'obi_abcdefghijklmnop', device_token: 'checkout-token' });
+      return Response.json(responses.shift());
+    };
+    vm.runInNewContext(source, { window: { OBI_API: { fetch } }, document, location, URLSearchParams, AbortSignal, localStorage });
+    await new Promise(resolve => setImmediate(resolve));
+    const action = elements.get('action');
+    assert.equal(action.textContent, 'Check payment again');
+    await action.onclick();
+    assert.equal(action.textContent, status === 'failed' ? 'Return to checkout' : gift ? 'VIEW GIFT DETAILS' : 'ACTIVATE MY EDITION');
+    if (status === 'failed') assert.equal(elements.get('title').textContent, 'Payment unsuccessful');
+    action.onclick();
+    if (status === 'paid' && !gift) {
+      assert.equal(elements.get('activation').hidden, false);
+      assert.equal(elements.get('reader-email').value, 'buyer@example.test');
+      assert.equal(elements.get('reader-email').readOnly, true);
+      elements.get('reader-password').value = '01234567';
+      await elements.get('activation').submit({ preventDefault() {} });
+    }
+    assert.equal(location.destination, expected);
+  }
+});
+
 async function checkoutHarness({ quoteFails = false, fee = 0 } = {}) {
   const source = await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js', import.meta.url), 'utf8');
   const sessionStorage = storage(), localStorage = storage(), elements = new Map(), requests = [], events = [];

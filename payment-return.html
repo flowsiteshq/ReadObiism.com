@@ -3,23 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Payment received — OBI-ISM</title>
-  <style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#07130f;color:#f7f1e4;font:16px/1.5 system-ui,sans-serif;text-align:center}main{max-width:32rem;padding:2rem}strong{color:#d5ac47;letter-spacing:.12em;font-size:.75rem}p{color:#d5d0c6}</style>
+  <meta name="referrer" content="no-referrer">
+  <title>Confirm payment — OBI-ISM</title>
+  <style>
+    body{margin:0;background:#10251a;color:#211e18;font:1rem/1.55 system-ui,sans-serif}
+    dialog{box-sizing:border-box;width:min(28rem,92vw);border:1px solid #cfa953;border-radius:20px;padding:2rem;background:#fffaf0;color:inherit}
+    dialog::backdrop{background:#10251ae8}h1{font:2rem/1.1 Georgia,serif;margin-top:0}
+    button,a{font:inherit}button{border:0;border-radius:2rem;padding:.8rem 1.4rem;background:#194329;color:white;cursor:pointer}
+    small{display:block;margin:1rem 0;overflow-wrap:anywhere}a{color:#285235}
+    label,input{display:block}input{box-sizing:border-box;width:100%;margin:.4rem 0 1rem;padding:.7rem;font:inherit}
+    input[readonly]{background:#f1ead9;color:#5e5648}
+  </style>
 </head>
 <body>
-  <main><strong>PAYMENT RECEIVED</strong><p>Confirming your OBI-ISM edition…</p></main>
-  <script>
-    (() => {
-      const params = new URLSearchParams(location.search);
-      const sessionId = params.get('session_id') || '';
-      if (!/^obi_[a-z0-9]{16,64}$/.test(sessionId)) { location.replace('/sales'); return; }
-      const message = { type: 'obi-payment-complete', sessionId, gift: params.get('gift') === '1' };
-      if (window.parent !== window) window.parent.postMessage(message, location.origin);
-      else location.replace(message.gift ? `/gift-confirmation?session_id=${encodeURIComponent(sessionId)}` : `/reader?session_id=${encodeURIComponent(sessionId)}`);
-    })();
-  </script>
-<script src="/assets/js/custom/preface-lead-gate-20261221.js"></script>
+  <dialog id="result" aria-labelledby="title" aria-describedby="detail">
+    <h1 id="title">Checking your payment…</h1>
+    <p id="detail" role="status">Please wait while we confirm your transaction with Paystack.</p>
+    <button id="action" type="button" hidden></button>
+    <form id="activation" hidden>
+      <label for="reader-email">Payment email</label>
+      <input id="reader-email" type="email" autocomplete="email" required>
+      <label for="reader-password">Create your 8-digit password</label>
+      <input id="reader-password" type="password" inputmode="numeric" pattern="[0-9]{8}" minlength="8" maxlength="8" autocomplete="new-password" required>
+      <button type="submit" id="open-reader">Save password and open my book</button>
+    </form>
+    <small id="reference"></small>
+    <a href="mailto:admin@readobiism.com">Contact support</a>
+  </dialog>
+  <script src="/assets/js/custom/obi-api.js"></script>
+  <script src="/assets/js/custom/paystack-return.js?v=20261221-payment-password"></script>
 </body>
 </html>
-
-

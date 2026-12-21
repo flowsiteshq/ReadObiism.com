@@ -15,6 +15,7 @@
   const checkoutLink = document.getElementById("checkout-link");
   const supportLink = document.getElementById("account-support-link");
   const params = new URLSearchParams(location.search);
+  const activation = /^obi_[a-z0-9]{16,64}$/.test(params.get("activate") || "") ? params.get("activate") : "";
   const destinations = {
     "bulk-redeem": "/bulk-redeem",
     bulk: "/bulk",
@@ -69,6 +70,12 @@
       : "Sign in to continue reading your edition.";
     submit.innerHTML = creating ? `CREATE ACCOUNT ${ARROW}` : `SIGN IN ${ARROW}`;
     password.autocomplete = creating ? "new-password" : "current-password";
+    if (activation) {
+      heading.textContent = creating ? "Set your reader password" : "Sign in to activate your edition";
+      sub.textContent = creating ? "Use your payment email and choose an 8-digit password for future visits." : "Enter the account details you used for this edition.";
+      password.pattern = creating ? "[0-9]{8}" : ".*";
+      password.inputMode = creating ? "numeric" : "text";
+    }
     if (forgot) forgot.hidden = creating;
     message.textContent = "";
     if (checkoutLink) checkoutLink.hidden = true;
@@ -91,6 +98,12 @@
       return;
     }
     const isEmail = value.includes("@");
+    if (activation && mode === "register" && !isEmail) {
+      message.textContent = "Use your receipt email to set up your reader account.";
+      submit.disabled = false;
+      submit.textContent = "CREATE ACCOUNT";
+      return;
+    }
     const endpoint = mode === "login"
       ? (isEmail ? "/api/account/login" : "/api/account/phone/login")
       : (isEmail ? "/api/account/register" : "/api/account/phone/register");
@@ -102,6 +115,7 @@
       try { pendingReader = sessionStorage.getItem("obi-ism.reader-return") || ""; } catch {}
       payload.device_token = deviceTokenFor(pendingReader);
     }
+    if (activation) payload.activation_reference = activation;
     try {
       const response = await apiFetch(endpoint, {
         method: "POST",
@@ -123,7 +137,8 @@
       if (mode === "login" && body.sessionId && payload.device_token) {
         try { localStorage.setItem("obi-ism.account-device", payload.device_token); } catch {}
       }
-      if (body.verificationRequired) { location.assign("/verify-email"); return; }
+      if (body.verificationRequired) { location.assign("/verify-email" + (activation ? "?activate=" + activation : "")); return; }
+      if (activation) { location.assign("/reader?session_id=" + activation); return; }
       const next = params.get("next");
       if (next === "reader" && !body.access) {
         let pendingReader = "";
@@ -185,4 +200,16 @@
     } catch { /* The reader can enter their details normally. */ }
   }
   setMode(params.get("next") === "checkout" || params.get("mode") === "register" ? "register" : "login");
+  if (activation && !identifier.value) {
+    try {
+      for (const key of ["obi-ism.payment-draft", "obi.read-along-draft"]) {
+        const draft = JSON.parse(sessionStorage.getItem(key) || "null");
+        if (draft?.reference === activation && draft.email) {
+          identifier.value = draft.email;
+          password.focus();
+          break;
+        }
+      }
+    } catch { /* The buyer can enter the receipt email manually. */ }
+  }
 })();

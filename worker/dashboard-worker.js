@@ -94,6 +94,7 @@ const RATE_LIMITS = {
   "analytics-ip": { limit: 600, windowSeconds: 300 },
   "guide-ip": { limit: 10, windowSeconds: 3600 },
   "checkout-ip": { limit: 15, windowSeconds: 3600 },
+  "payment-status-ip": { limit: 60, windowSeconds: 600 },
   "gift-redeem-ip": { limit: 20, windowSeconds: 3600 },
   "gift-redeem-code": { limit: 10, windowSeconds: 3600 },
   "bulk-local-ip": { limit: 60, windowSeconds: 3600 },
@@ -134,6 +135,8 @@ CREATE TABLE IF NOT EXISTS abuse_events (id TEXT PRIMARY KEY, route TEXT NOT NUL
 CREATE INDEX IF NOT EXISTS abuse_events_created_idx ON abuse_events(created_at);
 CREATE TABLE IF NOT EXISTS site_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT);
 CREATE TABLE IF NOT EXISTS order_attribution (order_id TEXT PRIMARY KEY, order_kind TEXT NOT NULL, landing_page TEXT NOT NULL, source TEXT NOT NULL, campaign TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', ad_consent INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS paystack_checkout_attempts (reference TEXT PRIMARY KEY, purchaser_email TEXT NOT NULL, receipt_email TEXT NOT NULL, metadata_json TEXT NOT NULL, created_at TEXT NOT NULL, last_checked_at TEXT, status TEXT NOT NULL DEFAULT 'pending', last_error TEXT);
+CREATE INDEX IF NOT EXISTS paystack_checkout_attempts_email_idx ON paystack_checkout_attempts(purchaser_email, receipt_email, status, created_at);
 CREATE TABLE IF NOT EXISTS reader_activations (checkout_session_id TEXT PRIMARY KEY, activated_at TEXT NOT NULL);`;
 
 const encoder = new TextEncoder();
@@ -847,10 +850,41 @@ async function needsRecoveryVerification(env, accountId) {
   return Boolean(await env.OBI_DB.prepare("SELECT 1 AS needed FROM account_recovery_verification r JOIN obi_accounts a ON a.id=r.account_id WHERE a.id=? AND a.email_verified=0").bind(accountId).first());
 }
 
+async function activationMismatch(env, request, reference, email) {
+  if (reference === undefined) return null;
+  if (!validSessionId(reference) || !reference.startsWith("obi_") || !(await transferOwner(env, reference, email))) {
+    return reply({ error: "Use the account or receipt email for this paid edition." }, request, { status: 403 });
+  }
+  return null;
+}
+
 async function registerAccount(request, env) {
   const body = await request.json().catch(() => ({}));
-  const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  let email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const password = typeof body.password === "string" ? body.password : "";
+  const reference = body.activation_reference;
+  let checkoutProven = false;
+  if (reference !== undefined) {
+    if (!validSessionId(reference) || !reference.startsWith("obi_") || !/^[0-9]{8}$/.test(password))
+      return reply({ error: "Choose a password with exactly 8 digits." }, request, { status: 400 });
+    await ensure(env);
+    if (validDeviceToken(body.device_token)) {
+      const attempt = await env.OBI_DB.prepare(`SELECT p.purchaser_email, a.receipt_email,
+        json_extract(a.metadata_json,'$.device_hash') AS original_hash
+        FROM purchases p JOIN paystack_checkout_attempts a ON a.reference=p.checkout_session_id
+        WHERE p.checkout_session_id=? AND p.status='active' AND (p.expires_at IS NULL OR p.expires_at>?)
+        AND lower(p.purchaser_email)=lower(a.receipt_email)
+        AND NOT EXISTS (SELECT 1 FROM gift_orders g WHERE g.checkout_session_id=p.checkout_session_id)
+        AND json_extract(a.metadata_json,'$.gift') IS NULL`).bind(reference, new Date().toISOString()).first();
+      if (attempt && same(attempt.original_hash, await hashDeviceToken(body.device_token))) {
+        if (email && email !== attempt.receipt_email.toLowerCase())
+          return reply({ error: "Use the email on your payment." }, request, { status: 403 });
+        email = attempt.receipt_email.toLowerCase();
+        checkoutProven = true;
+      }
+    }
+    if (!email) return reply({ error: "Open this payment on the browser you used to pay, or recover your edition using your receipt email.", code: "recover_email" }, request, { status: 403 });
+  }
   if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8 || password.length > 128)
     return reply(
       { error: "Enter a valid email and a password of at least 8 characters." },
@@ -862,6 +896,8 @@ async function registerAccount(request, env) {
     (await enforceLimit(request, env, "register", "register-ip", clientIp(request))) ||
     (await enforceLimit(request, env, "register", "register-email", email));
   if (rateLimited) return rateLimited;
+  const mismatch = await activationMismatch(env, request, body.activation_reference, email);
+  if (mismatch) return mismatch;
   const existing = await env.OBI_DB.prepare("SELECT id FROM obi_accounts WHERE email=?")
     .bind(email)
     .first();
@@ -877,6 +913,17 @@ async function registerAccount(request, env) {
   const now = new Date();
   const token = await randomToken();
   const purchase = await accountPurchase(env, email);
+  // Proof of this checkout can activate this edition only. Keep the normal
+  // email recovery step if that address would also unlock earlier orders.
+  let verificationRequired = Boolean(purchase);
+  if (checkoutProven) {
+    await ensureBulkOrders(env);
+    verificationRequired = Boolean(await env.OBI_DB.prepare(`SELECT 1 FROM purchases
+      WHERE checkout_session_id<>? AND lower(purchaser_email)=?
+      UNION ALL SELECT 1 FROM gift_orders WHERE lower(recipient_email)=? OR lower(buyer_email)=?
+      UNION ALL SELECT 1 FROM bulk_orders WHERE lower(buyer_email)=? LIMIT 1`)
+      .bind(reference, email, email, email, email).first());
+  }
   await env.OBI_DB.batch([
     env.OBI_DB.prepare(
       "INSERT INTO obi_accounts (id,email,password_hash,password_salt,created_at,last_signed_in) VALUES (?,?,?,?,?,?)",
@@ -889,14 +936,14 @@ async function registerAccount(request, env) {
       now.toISOString(),
       new Date(now.getTime() + 2592000000).toISOString(),
     ),
-    ...(purchase ? [env.OBI_DB.prepare("INSERT OR IGNORE INTO account_recovery_verification(account_id) VALUES(?)").bind(id)] : []),
+    ...(verificationRequired ? [env.OBI_DB.prepare("INSERT OR IGNORE INTO account_recovery_verification(account_id) VALUES(?)").bind(id)] : []),
   ]);
   return reply(
     {
       account: { email, email_verified: false },
-      access: false,
-      verificationRequired: Boolean(purchase),
-      sessionId: null,
+      access: checkoutProven && !verificationRequired,
+      verificationRequired,
+      sessionId: checkoutProven && !verificationRequired ? reference : null,
       verification_sent: false,
       ...(usesBearerAuth(request) ? { token } : {}),
     },
@@ -924,6 +971,8 @@ async function loginAccount(request, env) {
     !(await passwordDigest(password, account.password_salt)).startsWith(account.password_hash)
   )
     return reply({ error: "Email or password is incorrect." }, request, { status: 401 });
+  const mismatch = await activationMismatch(env, request, body.activation_reference, account.email);
+  if (mismatch) return mismatch;
   const now = new Date();
   const token = await randomToken();
   await env.OBI_DB.batch([
@@ -1351,6 +1400,8 @@ async function loginPhoneAccount(request, env) {
   ) {
     return reply({ error: "Phone number or password is incorrect." }, request, { status: 401 });
   }
+  const mismatch = await activationMismatch(env, request, body.activation_reference, account.email);
+  if (mismatch) return mismatch;
   const now = new Date();
   const token = await randomToken();
   await env.OBI_DB.batch([
@@ -1389,6 +1440,7 @@ async function loginPhoneAccount(request, env) {
 async function accountAccess(request, env) {
   const account = await accountFromRequest(request, env);
   if (!account) return reply({ authenticated: false, access: false }, request, { status: 401 });
+  await reconcilePendingPaystack(env, request, account.email).catch(() => 0);
   const verificationRequired=await needsRecoveryVerification(env,account.id);
   const purchase = await accountPurchase(env, account.email);
   const latest = purchase || (await latestAccountPurchase(env, account.email));
@@ -1870,7 +1922,7 @@ async function paystackCheckout(
   const origin = localPaystackTest(request, env) ? "http://127.0.0.1:5514" : publicOrigin(env);
   const callback = gift
     ? `${origin}/payment-return?session_id=${reference}&gift=1`
-    : `${origin}/payment-return?session_id=${reference}`;
+    : `${origin}/payment-return?session_id=${reference}${productSku === READ_ALONG_SKU ? "&plan=read_along" : ""}`;
 
   const response = await fetch(`${paystackApi(env)}/transaction/initialize`, {
     method: "POST",
@@ -1885,6 +1937,8 @@ async function paystackCheckout(
       reference,
       callback_url: callback,
       metadata: {
+        cancel_action: callback + "&cancelled=1",
+        account_required: "1",
         product_sku: productSku,
         purchaser_email: purchaserEmail,
         receipt_email: email,
@@ -1931,6 +1985,40 @@ async function paystackCheckout(
   }
   if (adConsent) await saveMetaContext(env, reference, request.headers.get('user-agent') || '');
 
+  // Keep a server-owned recovery record. Webhooks are normally the first
+  // fulfillment path, but a missed webhook must not turn a successful payment
+  // into an invisible order. The metadata is the same payload sent to
+  // Paystack, so recovery remains bound to the checkout we initialized.
+  await env.OBI_DB.prepare(
+    "INSERT OR IGNORE INTO paystack_checkout_attempts (reference,purchaser_email,receipt_email,metadata_json,created_at) VALUES (?,?,?,?,?)",
+  ).bind(
+    reference,
+    purchaserEmail,
+    email,
+    JSON.stringify({
+      product_sku: productSku,
+      account_required: "1",
+      purchaser_email: purchaserEmail,
+      receipt_email: email,
+      phone,
+      device_hash: deviceHash,
+      price_minor: String(ngnMinor),
+      subtotal_minor: String(quote.subtotal_minor),
+      processing_fee_minor: String(quote.fee_minor),
+      ...(readerName ? { reader_name: readerName } : {}),
+      ...(gift
+        ? {
+            gift: "1",
+            gift_code: gift.code,
+            recipient_name: gift.recipientName,
+            recipient_email: gift.recipientEmail,
+            gift_message: gift.message,
+          }
+        : {}),
+    }),
+    checkoutStartedAt,
+  ).run();
+
   return reply(
     {
       url: result.data.authorization_url,
@@ -1943,6 +2031,42 @@ async function paystackCheckout(
     },
     request,
   );
+}
+
+async function reconcilePendingPaystack(env, request = new Request("https://readobiism.com/api/paystack/reconcile"), email = "") {
+  if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_")) return 0;
+  await ensure(env);
+  const now = new Date().toISOString();
+  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const checkedBefore = new Date(Date.now() - 30000).toISOString();
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const whereEmail = normalizedEmail
+    ? " AND (lower(purchaser_email)=lower(?) OR lower(receipt_email)=lower(?))"
+    : "";
+  const args = normalizedEmail
+    ? [since, checkedBefore, normalizedEmail, normalizedEmail]
+    : [since, checkedBefore];
+  const attempts = await env.OBI_DB.prepare(
+    `SELECT reference,receipt_email FROM paystack_checkout_attempts
+     WHERE status='pending' AND created_at>? AND (last_checked_at IS NULL OR last_checked_at<?)${whereEmail}
+     ORDER BY created_at ASC LIMIT 20`,
+  ).bind(...args).all();
+  let recovered = 0;
+  for (const attempt of attempts.results || []) {
+    await env.OBI_DB.prepare("UPDATE paystack_checkout_attempts SET last_checked_at=? WHERE reference=? AND status='pending'")
+      .bind(now, attempt.reference).run();
+    const verified = await verifyAndRecordPaystack(request, env, attempt.reference, attempt.receipt_email).catch(() => null);
+    if (verified?.ok) {
+      await env.OBI_DB.prepare("UPDATE paystack_checkout_attempts SET status='paid',last_error=NULL WHERE reference=?")
+        .bind(attempt.reference).run();
+      recovered += 1;
+    } else if (verified) {
+      const body = await verified.clone().json().catch(() => ({}));
+      await env.OBI_DB.prepare("UPDATE paystack_checkout_attempts SET last_error=? WHERE reference=?")
+        .bind(String(body.error || `HTTP ${verified.status}`).slice(0, 240), attempt.reference).run();
+    }
+  }
+  return recovered;
 }
 
 /** Extracts a gift payload from provider metadata, or null for ordinary purchases. */
@@ -2093,6 +2217,9 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
   );
   const verified = await verifyResponse.json().catch(() => ({}));
   const tx = verified?.data;
+  if (verifyResponse.ok && verified.status && tx?.reference === reference && ["failed", "abandoned"].includes(tx.status)) {
+    return reply({ error: "Payment was not completed.", code: "payment_failed" }, request, { status: 409 });
+  }
   if (
     !verifyResponse.ok ||
     !verified.status ||
@@ -2110,6 +2237,17 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
       metadata = null;
     }
   }
+  // Paystack can return a successful transaction before all custom metadata is
+  // available in a webhook/verification response. Fall back to the immutable
+  // server-side checkout attempt created during initialization.
+  const attempt = await env.OBI_DB.prepare(
+    "SELECT metadata_json FROM paystack_checkout_attempts WHERE reference=?",
+  ).bind(reference).first();
+  let storedMetadata = null;
+  if (attempt?.metadata_json) {
+    try { storedMetadata = JSON.parse(attempt.metadata_json); } catch { storedMetadata = null; }
+  }
+  if (storedMetadata) metadata = { ...storedMetadata, ...(metadata && typeof metadata === "object" ? metadata : {}) };
   const metadataMinor = Number(metadata?.price_minor);
   const amountMatches =
     Number.isSafeInteger(metadataMinor) && metadataMinor > 0
@@ -2165,7 +2303,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
     ),
     env.OBI_DB.prepare(
       "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
-    ).bind(reference, gift ? "UNBOUND" : metadata.device_hash, now),
+    ).bind(reference, gift ? "UNBOUND" : metadata.account_required === "1" ? "UNBOUND_ACCOUNT" : metadata.device_hash, now),
   ]);
   await saveOrderAttribution(env, reference, gift ? "gift" : "self", metadata, now);
   if (!existing) await markMarketingLeadPurchased(env, email, { product: premium ? READ_ALONG_SKU : SKU, currency: "NGN", amount_minor: Number(tx.amount), provider: "paystack", granted_at: now, reference }).catch(() => {});
@@ -2189,6 +2327,25 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
     }
     const saved = await saveGiftOrder(env, gift, reference, email);
     if (saved.stored) await sendGiftCodeEmail(env, gift);
+  }
+
+  // Keep the checkout proof on file even for older Paystack payments that
+  // were fulfilled before the attempt ledger existed. This lets the returning
+  // buyer set an 8-digit password on the same browser without an email step.
+  if (!gift) {
+    await env.OBI_DB.prepare(
+      `INSERT INTO paystack_checkout_attempts (reference,purchaser_email,receipt_email,metadata_json,created_at,status)
+       VALUES (?,?,?,?,?,'paid')
+       ON CONFLICT(reference) DO UPDATE SET status='paid',last_error=NULL`,
+    )
+      .bind(
+        reference,
+        email,
+        String(metadata?.receipt_email || email).trim().toLowerCase(),
+        JSON.stringify(metadata),
+        now,
+      )
+      .run();
   }
 
   return reply({ received: true, ...(existing ? { duplicate: true } : {}), ...(gift ? { gift: gift.code } : {}) }, request);
@@ -3713,7 +3870,7 @@ export {
 };
 
 export default {
-  scheduled(controller, env, ctx) { ctx.waitUntil(Promise.allSettled([processNewsletterQueue(env), processGuideQueue(env), cleanupMetaContext(env)])); },
+  scheduled(controller, env, ctx) { ctx.waitUntil(Promise.allSettled([processNewsletterQueue(env), processGuideQueue(env), cleanupMetaContext(env), reconcilePendingPaystack(env)])); },
   async fetch(request, env, ctx) {
     try {
       const runtimeEnv = ctx && typeof ctx.waitUntil === 'function' ? Object.assign(Object.create(env), { OBI_WAIT_UNTIL: ctx.waitUntil.bind(ctx) }) : env;
@@ -3902,6 +4059,34 @@ async function handleRequest(request, env) {
     return reply({ verified: true }, request);
   }
   if (path === "/api/stripe/webhook") return webhook(request, env);
+  if (path === "/api/paystack/status" && request.method === "POST") {
+    const { reference, device_token: deviceToken } = await request.json().catch(() => ({})) || {};
+    if (!validSessionId(reference) || !reference.startsWith("obi_"))
+      return reply({ error: "Invalid reference." }, request, { status: 400 });
+    await ensure(env);
+    const limited = await enforceLimit(request, env, "payment-status", "payment-status-ip", clientIp(request));
+    if (limited) return limited;
+    const result = await verifyAndRecordPaystack(request, env, reference);
+    const data = await result.json();
+    if (!result.ok) return reply({ status: data.code === "payment_failed" ? "failed" : "unconfirmed" }, request);
+    if (!(await activePurchase(env, reference))) return reply({ status: "inactive" }, request);
+    if (data.gift) return reply({ status: "paid", gift: true }, request);
+    const activationMode = await sessionHasAccount(env, reference) ? "login" : "register";
+    // Show the payment email only to the browser that started this checkout.
+    // The device hash is a server-side proof stored when Paystack initialized.
+    let email = "";
+    if (activationMode === "register" && validDeviceToken(deviceToken)) {
+      const attempt = await env.OBI_DB.prepare(
+        `SELECT p.purchaser_email, json_extract(a.metadata_json,'$.device_hash') AS device_hash
+         FROM purchases p JOIN paystack_checkout_attempts a ON a.reference=p.checkout_session_id
+         WHERE p.checkout_session_id=?`,
+      ).bind(reference).first();
+      if (attempt && same(attempt.device_hash, await hashDeviceToken(deviceToken))) {
+        email = String(attempt.purchaser_email || "").trim().toLowerCase();
+      }
+    }
+    return reply({ status: "paid", gift: false, activationMode, ...(email ? { email } : {}) }, request);
+  }
   if (path === "/api/paystack/webhook" && request.method === "POST")
     return paystackWebhook(request, env);
   if (path === "/api/checkout" && request.method === "POST") return checkout(request, env);
