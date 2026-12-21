@@ -9,6 +9,13 @@
     USD: { amountMinor: 1495, label: '$14.95', name: 'International price' },
   };
   let annualCurrency = 'NGN';
+  const PENDING_PAYMENT_KEY = 'obi-ism.read-along-pending';
+  const PENDING_PAYMENT_TTL = 2 * 60 * 60 * 1000;
+  let pendingPayment = null;
+  const clearPendingPayment = () => {
+    pendingPayment = null;
+    try { localStorage.removeItem(PENDING_PAYMENT_KEY); } catch {}
+  };
 
   const chooser = document.createElement('div');
   chooser.className = 'edition-plan-area';
@@ -40,7 +47,10 @@
   }
   chooser.addEventListener('click', event => {
     const button = event.target.closest('[data-plan]');
-    if (button) select(button.dataset.plan);
+    if (button) {
+      if (pendingPayment) clearPendingPayment();
+      select(button.dataset.plan);
+    }
   });
 
   const form = annual.querySelector('form');
@@ -67,10 +77,14 @@
   };
   annual.querySelectorAll('[data-premium-currency]').forEach(button => button.addEventListener('click', () => {
     if (submitting) return;
+    if (pendingPayment) clearPendingPayment();
     annualCurrency = button.dataset.premiumCurrency;
     renderPremiumPrice();
   }));
   renderPremiumPrice();
+  [email, name, phone].forEach(input => input.addEventListener('input', () => {
+    if (!submitting && pendingPayment) clearPendingPayment();
+  }));
 
   chooser.hidden = false;
   if (params.get('plan') === 'read_along') select('read_along');
@@ -91,6 +105,99 @@
     } catch {}
   }
 
+  function readPendingPayment() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PENDING_PAYMENT_KEY) || 'null');
+      if (!saved || !/^obi_[a-z0-9]{16,64}$/.test(saved.reference || '') || !/^[A-Za-z0-9_-]{8,128}$/.test(saved.accessCode || '') || saved.currency !== 'NGN' || !Number.isFinite(saved.savedAt) || Date.now() - saved.savedAt > PENDING_PAYMENT_TTL) {
+        clearPendingPayment();
+        return null;
+      }
+      return saved;
+    } catch { return null; }
+  }
+
+  async function openAnnualPaystackModal({ reference, accessCode }) {
+    return window.OBI_PAYSTACK_INLINE.open(accessCode, {
+      onLoad: () => { status.textContent = 'Complete your payment in the secure Paystack window.'; },
+      onSuccess: () => {
+        clearPendingPayment();
+        location.assign('/payment-return?session_id=' + encodeURIComponent(reference) + '&plan=read_along');
+      },
+      onCancel: () => {
+        clearPendingPayment();
+        submitting = false;
+        submit.disabled = false;
+        status.textContent = 'Payment was not completed. Your details are saved—try again when you are ready.';
+      },
+      onError: () => {
+        clearPendingPayment();
+        submitting = false;
+        submit.disabled = false;
+        status.textContent = 'The secure payment window could not finish. Your details are saved—please try again.';
+      },
+      onBankTransferConfirmationPending: () => {
+        status.textContent = 'Waiting for your bank transfer to confirm. You can switch to your bank app and come back here.';
+      },
+    });
+  }
+
+  function checkPendingPayment({ showChecking = false } = {}) {
+    if (!pendingPayment) return;
+    const saved = pendingPayment;
+    if (showChecking) {
+      submitting = true;
+      submit.disabled = true;
+      status.textContent = 'Checking your last secure payment…';
+    }
+    let deviceToken = '';
+    try { deviceToken = localStorage.getItem('obi-ism.reader-device.' + saved.reference) || localStorage.getItem('obi-ism.account-device') || ''; } catch {}
+    api('/api/paystack/status', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ reference: saved.reference, device_token: deviceToken }) })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (pendingPayment !== saved) return;
+        if (data?.status === 'paid') {
+          clearPendingPayment();
+          location.assign('/payment-return?session_id=' + encodeURIComponent(saved.reference) + '&plan=read_along');
+          return;
+        }
+        if (data?.status === 'failed' || data?.status === 'inactive') {
+          clearPendingPayment();
+          if (showChecking) { submitting = false; submit.disabled = false; }
+          status.textContent = 'Your previous payment was not completed. Please try again.';
+          return;
+        }
+        if (showChecking) {
+          submitting = false;
+          submit.disabled = false;
+          status.textContent = 'Your last payment window was interrupted. Click the premium button to resume—no need to start over.';
+        }
+      })
+      .catch(() => {
+        if (pendingPayment !== saved || !showChecking) return;
+        submitting = false;
+        submit.disabled = false;
+        status.textContent = 'Your last payment window was interrupted. Click the premium button to resume—no need to start over.';
+      });
+  }
+
+  function restorePendingPayment() {
+    const saved = readPendingPayment();
+    if (!saved) return;
+    select('read_along');
+    annualCurrency = 'NGN';
+    renderPremiumPrice();
+    email.value = saved.email || '';
+    phone.value = saved.phone || '';
+    name.value = saved.name || '';
+    pendingPayment = saved;
+    checkPendingPayment({ showChecking: true });
+  }
+
+  if (params.get('purchase') !== 'cancelled') restorePendingPayment();
+  document.addEventListener?.('visibilitychange', () => {
+    if (!document.hidden && pendingPayment) checkPendingPayment();
+  });
+
   async function premiumNairaQuote() {
     const response = await api('/api/paystack/quote?plan=read_along&quantity=1', { cache: 'no-store' });
     const quote = await response.json().catch(() => ({}));
@@ -101,9 +208,43 @@
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (submitting || !form.reportValidity()) return;
+    if (pendingPayment) {
+      if (pendingPayment.currency !== annualCurrency) {
+        clearPendingPayment();
+      } else {
+        const saved = pendingPayment;
+        submitting = true;
+        submit.disabled = true;
+        status.textContent = 'Reopening your secure payment window…';
+        if (window.OBI_PAYSTACK_INLINE?.load) {
+          try { void Promise.resolve(window.OBI_PAYSTACK_INLINE.load()).catch(() => {}); } catch {}
+        }
+        try {
+          await openAnnualPaystackModal(saved);
+          return;
+        } catch {
+          clearPendingPayment();
+          try {
+            const fallback = new URL(saved.url);
+            if (fallback.protocol === 'https:' && fallback.hostname === 'checkout.paystack.com') {
+              location.assign(fallback.href);
+              return;
+            }
+          } catch {}
+          submitting = false;
+          submit.disabled = false;
+          status.textContent = 'Your previous payment window expired. Click the premium button to start a fresh payment.';
+          return;
+        }
+      }
+    }
+    clearPendingPayment();
     submitting = true;
     submit.disabled = true;
-    status.textContent = 'Opening secure annual checkout…';
+    status.textContent = 'Preparing secure annual checkout…';
+    if (annualCurrency === 'NGN' && window.OBI_PAYSTACK_INLINE?.load) {
+      try { void Promise.resolve(window.OBI_PAYSTACK_INLINE.load()).catch(() => {}); } catch {}
+    }
     try {
       const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-';
       const token = localStorage.getItem('obi-ism.account-device') || [...crypto.getRandomValues(new Uint8Array(48))].map(byte => alphabet[byte % alphabet.length]).join('');
@@ -132,6 +273,26 @@
         sessionStorage.setItem('obi.read-along-draft', JSON.stringify({ reference: data.sessionId, email: email.value, phone: phone.value, name: name.value }));
         const target = new URL(data.url);
         if (target.protocol !== 'https:' || target.hostname !== 'checkout.paystack.com') throw Error('Invalid payment destination.');
+        const accessCode = typeof data.accessCode === 'string' ? data.accessCode.trim() : '';
+        if (/^[A-Za-z0-9_-]{8,128}$/.test(accessCode) && typeof window.OBI_PAYSTACK_INLINE?.open === 'function') {
+          pendingPayment = {
+            reference: data.sessionId,
+            accessCode,
+            url: target.href,
+            savedAt: Date.now(),
+            currency: 'NGN',
+            email: email.value.trim(),
+            phone: phone.value.trim(),
+            name: name.value.trim(),
+          };
+          try { localStorage.setItem(PENDING_PAYMENT_KEY, JSON.stringify(pendingPayment)); } catch {}
+          try {
+            await openAnnualPaystackModal(pendingPayment);
+            return;
+          } catch {
+            clearPendingPayment();
+          }
+        }
         location.assign(target.href);
         return;
       }
