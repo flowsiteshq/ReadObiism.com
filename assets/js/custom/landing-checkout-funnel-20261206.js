@@ -238,8 +238,9 @@
     const secs = seconds % 60;
     return days > 0 ? `${days}d ${hours}h ${minutes}m` : `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   };
+  const isSalesPage = () => document.body.classList.contains("sales-page");
   const ensurePromotionMarkup = () => {
-    if (!document.getElementById('promotion-banner')) {
+    if (!isSalesPage() && !document.getElementById('promotion-banner')) {
       const anchor = document.querySelector('.sales-hero-note, .hero-foot, .sales-hero .sales-actions');
       if (anchor) {
         const banner = document.createElement(anchor.classList.contains('sales-hero-note') ? 'p' : 'div');

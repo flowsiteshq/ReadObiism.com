@@ -59,7 +59,7 @@ test('sales checkout is the existing checkout and authentication return is restr
   assert.ok(sales.includes('Did you know?'), 'Sales page should lead with the Did you know hook');
   assert.ok(sales.includes('PART IV'), 'Sales page should outline the four parts of the book');
   assert.ok(sales.includes('id="sales-sticky-bar"'), 'Sales page should include sticky mobile CTA bar');
-  assert.ok(sales.includes('id="sales-hero-price"') && sales.includes('id="sales-final-price"'));
+  assert.ok(sales.includes('id="sales-hero-typing"') && sales.includes('id="sales-final-price"'));
   assert.equal((sales.match(/<details><summary>/g) || []).length, 4, 'FAQ should disclose device and purchase details on demand');
   assert.match(sales, /Did you know\?/);
   assert.match(sales, /OBI-ISM · A BOOK ABOUT SUCCESS WITH CHARACTER/);

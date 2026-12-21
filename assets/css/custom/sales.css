@@ -602,6 +602,7 @@ html{scroll-behavior:smooth}
 .sales-page .edition .read-along-checkout .purchase-status{color:#5f6557;font-size:11px;line-height:1.5}
 .sales-page .edition .read-along-checkout .gift-redeem{color:#5f6557}
 .sales-page .edition .read-along-checkout .gift-redeem a{color:#24513a}
+.sales-page .edition .purchase-box #purchase-phone{border-radius:3px;min-height:46px}
 @media(max-width:970px){
   .sales-page .edition-grid>div:first-child{padding-top:0}
   .sales-page .edition .edition-grid{max-width:720px}
@@ -611,6 +612,43 @@ html{scroll-behavior:smooth}
   .sales-page .edition .wrap{width:100%;max-width:none;padding-left:20px;padding-right:20px}
   .sales-page .edition .edition-grid{width:100%;max-width:none}
   .sales-page .edition .edition-grid{gap:22px}
+}
+
+/* Lightweight case-study carousel: native scroll-snap, no framework or autoplay. */
+.sales-case-study{padding-top:76px;padding-bottom:76px}
+.sales-case-study-intro{max-width:780px}
+.sales-case-study-intro h2{margin-bottom:18px}
+.sales-case-study-intro .sales-lead{max-width:760px;margin-bottom:0}
+.sales-principles-carousel{margin-top:34px}
+.sales-carousel-viewport{overflow-x:auto;scroll-behavior:smooth;scroll-snap-type:x mandatory;overscroll-behavior-x:contain;scrollbar-width:none;border:1px solid #d3c6aa;background:#163c2d;outline-offset:5px}
+.sales-carousel-viewport::-webkit-scrollbar{display:none}
+.sales-carousel-track{display:flex;width:100%}
+.sales-carousel-slide{flex:0 0 100%;min-width:100%;display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);min-height:430px;scroll-snap-align:start;scroll-snap-stop:always;background:#163c2d;color:#f3ead9}
+.sales-carousel-image{margin:0;min-height:430px;background:#d8ccb5;overflow:hidden}
+.sales-carousel-image img{display:block;width:100%;height:100%;min-height:430px;object-fit:cover;object-position:center 20%;filter:saturate(.9) contrast(1.02)}
+.sales-carousel-copy{display:flex;flex-direction:column;justify-content:center;padding:clamp(28px,5vw,70px);max-width:590px}
+.sales-carousel-number{display:block;margin-bottom:18px;color:#e9c767;font:800 11px/1 Arial,sans-serif;letter-spacing:.2em}
+.sales-carousel-copy h3{margin:0 0 14px;color:#f3ead9;font:400 clamp(31px,4vw,54px)/1.06 Georgia,serif;letter-spacing:-.03em}
+.sales-carousel-copy p{margin:0;color:#d1d7cb;font-size:16px;line-height:1.75;max-width:40ch}
+.sales-carousel-controls{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:14px}
+.sales-carousel-arrow{width:42px;height:42px;border:1px solid #b89242;border-radius:50%;background:#f8f6f0;color:#163c2d;cursor:pointer;font-size:20px;line-height:1;transition:background .18s ease,transform .18s ease}
+.sales-carousel-arrow:hover{background:#e9c767;transform:translateY(-1px)}
+.sales-carousel-dots{display:flex;align-items:center;justify-content:center;gap:8px}
+.sales-carousel-dots button{width:8px;height:8px;padding:0;border:1px solid #a47b20;border-radius:50%;background:transparent;cursor:pointer}
+.sales-carousel-dots button[aria-selected="true"]{width:25px;border-radius:999px;background:#a47b20}
+.sales-carousel-status{min-width:38px;color:#6c665a;font-size:11px;font-weight:800;letter-spacing:.08em;text-align:right}
+@media(max-width:700px){
+  .sales-case-study{padding-top:56px;padding-bottom:56px}
+  .sales-carousel-slide{grid-template-columns:1fr;min-height:0}
+  .sales-carousel-image,.sales-carousel-image img{min-height:0;height:auto;aspect-ratio:4/3}
+  .sales-carousel-copy{padding:28px 24px 32px}
+  .sales-carousel-copy h3{font-size:34px}
+  .sales-carousel-copy p{font-size:15px;line-height:1.65}
+  .sales-carousel-controls{gap:10px}
+}
+@media(prefers-reduced-motion:reduce){
+  .sales-carousel-viewport{scroll-behavior:auto}
+  .sales-carousel-arrow{transition:none}
 }
 
 /* Make the sales header transparent over the landing film hero. */
@@ -635,4 +673,21 @@ html{scroll-behavior:smooth}
 }
 @media(prefers-reduced-motion:reduce){
   .sales-page .sales-hero video{display:none}
+}
+
+/* Give the edition checkout more width and reduce excess vertical padding. */
+.sales-page .edition .wrap{width:min(1240px,calc(100% - 40px))}
+.sales-page .edition .edition-grid{grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);max-width:1240px;gap:clamp(24px,3.2vw,44px)}
+.sales-page .edition-plan-group{max-width:760px}
+.sales-page .edition .purchase-box{padding:clamp(18px,2vw,26px)}
+.sales-page .edition .purchase-box .purchase-product{font-size:22px;margin:8px 0 14px}
+.sales-page .edition .purchase-mode,.sales-page .edition .currency-switch{margin-bottom:10px}
+.sales-page .edition .purchase-field{gap:5px;margin-bottom:8px}
+.sales-page .edition .checkout-trust{margin:10px 0 12px}
+.sales-page .edition .purchase-box .gift-redeem{margin-top:7px}
+@media(max-width:600px){
+  .sales-page .edition .wrap{width:100%;padding-left:14px;padding-right:14px}
+  .sales-page .edition .edition-grid{grid-template-columns:minmax(0,1fr);gap:20px}
+  .sales-page .edition .purchase-box{padding:18px}
+  .sales-page .edition .purchase-box .purchase-product{font-size:20px}
 }
