@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const $ = id => document.getElementById(id), api = window.OBI_API.fetch;
   const prices = { NGN: 6995, USD: 9.95 };
   const message = text => { $('message').textContent = text; };

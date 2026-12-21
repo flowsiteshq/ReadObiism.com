@@ -4,6 +4,23 @@
   if (!tbody) return;
   const filters = ['#lead-search','#filter-source','#filter-status','#filter-date','#filter-purchase','#filter-campaign','#filter-from','#filter-to'];
   const state = { items: [], segments: [], debounce: 0, reporting: null };
+  let phoneByEmail = new Map();
+  const decoratePhones = () => {
+    document.querySelectorAll('#leads-table a[href^="mailto:"]').forEach(link => {
+      const email = decodeURIComponent(link.getAttribute('href').slice(7).split('?')[0]);
+      const phone = phoneByEmail.get(email.toLowerCase());
+      if (phone && !link.parentElement.querySelector('[data-lead-phone]')) {
+        const note = document.createElement('small'); note.dataset.leadPhone = '1'; note.textContent = phone; link.parentElement.append(note);
+      }
+    });
+    const detail = document.querySelector('#lead-detail-content');
+    const detailEmail = detail?.querySelector('a[href^="mailto:"]');
+    const detailPhone = detailEmail && phoneByEmail.get(decodeURIComponent(detailEmail.getAttribute('href').slice(7)).toLowerCase());
+    if (detailPhone && detail && !detail.querySelector('[data-detail-phone]')) {
+      const section = detail.querySelector('dl');
+      if (section) { const dt = document.createElement('dt'); dt.textContent = 'Phone'; dt.dataset.detailPhone = '1'; const dd = document.createElement('dd'); dd.textContent = detailPhone; section.append(dt, dd); }
+    }
+  };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const when = value => { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(date); };
   const money = (minor, currency) => {
@@ -73,7 +90,8 @@
       const query=params();
       const [data,reporting]=await Promise.all([request(`/api/admin/leads?${query}`),request('/api/admin/reporting').catch(()=>null)]);
       state.items=data.items||[]; state.segments=data.segments||[]; state.reporting=reporting;
-      renderSummary(data); renderItems(state.items); renderAbandoned();
+      phoneByEmail = new Map(state.items.filter(item => item.phone).map(item => [String(item.email).toLowerCase(), item.phone]));
+      renderSummary(data); renderItems(state.items); decoratePhones(); renderAbandoned();
       $('#result-count').textContent=`${Number(data.totalFiltered||0).toLocaleString()} lead${data.totalFiltered===1?'':'s'}${data.totalFiltered>state.items.length?' · showing latest 500':''}`;
       const today=new Date().toISOString().slice(0,10), todayLeads=state.items.filter(item=>String(item.captured_at||'').slice(0,10)===today).length;
       const starts=state.items.filter(item=>['checkout_started','checkout_abandoned'].includes(item.status)).length, abandoned=state.items.filter(item=>item.status==='checkout_abandoned').length, customers=state.items.filter(item=>item.purchased&&String(item.purchased_at||'').slice(0,10)===today).length;
@@ -120,5 +138,6 @@
   $('#create-segment-open').addEventListener('click',()=>showAction('Create saved segment','<label>Segment name<input name="name" maxlength="80" required></label><label>Status<select name="status"><option value="">Any status</option><option value="new">New</option><option value="engaged">Engaged</option><option value="checkout_abandoned">Checkout Abandoned</option><option value="purchased">Purchased</option></select></label><label>Source<select name="source"><option value="">Any source</option><option value="website_popup">Website Popup</option><option value="facebook_lead_ad">Facebook Lead Ad</option></select></label><label>Intent<select name="intent"><option value="">Any score</option><option value="high_intent">High intent</option></select></label><label>Tag<input name="tag" maxlength="40" placeholder="gift, bulk, diaspora…"></label>','Save segment',data=>post({action:'segment',name:data.get('name'),filters:{status:data.get('status'),source:data.get('source'),intent:data.get('intent'),tag:data.get('tag')}})));
   document.querySelectorAll('[data-dialog-close]').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
   for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
+  new MutationObserver(decoratePhones).observe(document.body,{childList:true,subtree:true});
   load();
 })();

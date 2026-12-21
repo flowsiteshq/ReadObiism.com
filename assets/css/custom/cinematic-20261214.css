@@ -212,4 +212,4 @@ body.blog-page{--ink:#14271c;--gold:#d8b875;--paper:#f4efe5;--muted:#465447;back
 .checkout-page .edition-plan-selector button[aria-pressed=true]{border-color:#f1dba3;background:#214b36;box-shadow:inset 0 -2px #dfbd79}
 .checkout-page .annual-unit{font:500 14px system-ui,sans-serif;letter-spacing:0}
 .checkout-page .annual-benefits{font-size:13px;line-height:1.7;padding-left:19px;color:#24513a}
-.checkout-page #annual-email,.checkout-page #annual-name{background:#fff;border:1px solid #b9b1a0;border-radius:3px;min-height:46px;font:inherit;padding:12px;width:100%}
+.checkout-page #annual-email,.checkout-page #annual-phone,.checkout-page #annual-name{background:#fff;border:1px solid #b9b1a0;border-radius:3px;box-sizing:border-box;height:46px;min-height:46px;font:inherit;font-size:16px;line-height:1.4;padding:12px;width:100%;display:block}

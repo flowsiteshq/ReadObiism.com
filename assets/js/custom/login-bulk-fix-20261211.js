@@ -54,7 +54,7 @@
     message.textContent = mode === "register"
       ? "Your account is ready. Get the edition to start reading."
       : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-    if (checkoutLink) { checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition"; checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION â†’"; checkoutLink.hidden = false; }
+    if (checkoutLink) { checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition"; checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →"; checkoutLink.hidden = false; }
     if (supportLink && mode === "login") supportLink.hidden = false;
   };
 

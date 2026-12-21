@@ -1,4 +1,4 @@
-﻿(() => {
+(() => {
   const $ = id => document.getElementById(id);
   const form = $('newsletter-form'), audience = $('newsletter-audience'), recipient = $('newsletter-recipient');
   const status = $('newsletter-message-status'), submit = $('newsletter-send');

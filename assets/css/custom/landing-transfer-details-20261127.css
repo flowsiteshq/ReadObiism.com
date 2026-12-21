@@ -1,4 +1,4 @@
-﻿.device-transfer-details{margin:4px 0 16px;border-top:1px solid #ded3bd;border-bottom:1px solid #ded3bd;color:#4d463a}
+.device-transfer-details{margin:4px 0 16px;border-top:1px solid #ded3bd;border-bottom:1px solid #ded3bd;color:#4d463a}
 .device-transfer-details summary{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;cursor:pointer;list-style:none;font-size:12px;font-weight:800;letter-spacing:.02em}
 .device-transfer-details summary::-webkit-details-marker{display:none}
 .device-transfer-details summary span{width:8px;height:8px;margin-right:3px;border-right:1.5px solid #8a691e;border-bottom:1.5px solid #8a691e;transform:rotate(45deg) translateY(-2px);transition:transform .18s ease}

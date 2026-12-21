@@ -418,3 +418,221 @@ html{scroll-behavior:smooth}
   .sales-benefits{padding:48px 0}
   .sales-benefit-grid{grid-template-columns:1fr}
 }
+
+/* 2026-12-21 convincing sales page additions */
+.sales-proof-strip{background:#efe7d6;border-top:1px solid #d8ccb0;border-bottom:1px solid #d8ccb0;padding:18px 0}
+.sales-proof-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.sales-proof-item strong{display:block;font-family:Georgia,"Times New Roman",serif;font-size:34px;line-height:1;color:#163c2d;margin-bottom:6px}
+.sales-proof-item span{display:block;font-size:13px;line-height:1.6;color:#4f4a3f;max-width:18ch}
+.sales-about-obi-grid{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);gap:34px;align-items:start}
+.sales-about-obi-media{display:grid;grid-template-columns:1.1fr .9fr;gap:14px;align-items:end}
+.sales-obi-photo-card{margin:0;background:#e7e0cf;border:1px solid #d8ccb0;padding:10px;box-shadow:0 14px 30px rgba(20,20,20,.06)}
+.sales-obi-photo-card img{display:block;width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;filter:grayscale(8%) contrast(1.02)}
+.sales-obi-photo-secondary{transform:translateY(28px)}
+.sales-about-obi-copy .sales-lead{font-size:20px;line-height:1.8;color:#2a2a2a;margin-bottom:16px}
+.sales-about-obi-copy p{font-size:16px;line-height:1.85;color:#444;margin-bottom:16px;max-width:680px}
+.sales-obi-points{display:grid;gap:16px;margin-top:24px}
+.sales-obi-points article{padding-top:14px;border-top:1px solid #d8ccb0}
+.sales-obi-points h3{font-family:Georgia,"Times New Roman",serif;font-size:22px;line-height:1.25;color:#163c2d;margin:0 0 6px}
+.sales-obi-points p{margin:0;font-size:14px;line-height:1.75;color:#555;max-width:none}
+.sales-image-note{margin-top:22px;font-size:11px;line-height:1.6;color:#7a7568}
+.sales-central-question{padding:72px 0}
+.sales-central-question h2{max-width:900px;margin-left:auto;margin-right:auto}
+.sales-central-question p{max-width:760px;margin-left:auto;margin-right:auto}
+.sales-principles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin-top:28px}
+.sales-principles article{padding:22px 0 0;border-top:1px solid #d8ccb0}
+.sales-principles span{display:block;font-size:11px;font-weight:700;letter-spacing:.18em;color:#8a6a1f;margin-bottom:10px}
+.sales-principles h3{font-family:Georgia,"Times New Roman",serif;font-size:24px;line-height:1.25;color:#163c2d;margin:0 0 10px}
+.sales-principles p{margin:0;font-size:14px;line-height:1.8;color:#555}
+.sales-inside .sales-parts{margin-top:28px}
+.sales-audience-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:28px}
+.sales-audience-grid article{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);padding:22px}
+.sales-audience-grid h3{font-family:Georgia,"Times New Roman",serif;font-size:24px;color:#f3ead7;margin:0 0 8px}
+.sales-audience-grid p{margin:0;font-size:14px;line-height:1.75;color:#d7d2c6}
+.sales-author-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.7fr);gap:34px;align-items:center;text-align:left}
+.sales-author-copy h2{font-family:Georgia,"Times New Roman",serif;font-size:clamp(34px,4.5vw,56px);line-height:1.1;color:#f3ead7;margin:0 0 18px}
+.sales-author-copy p{color:#d9d2c2;font-size:16px;line-height:1.85;max-width:640px;margin:0 0 16px}
+.sales-author-media img{display:block;width:100%;max-width:320px;margin-left:auto;height:auto;border:1px solid rgba(255,255,255,.12);box-shadow:0 16px 34px rgba(0,0,0,.2)}
+.sales-offer-list{display:grid;gap:14px;margin:24px 0 8px;max-width:560px}
+.sales-offer-list div{padding:14px 0;border-top:1px solid #d8ccb0}
+.sales-offer-list strong{display:block;font-size:13px;font-weight:700;letter-spacing:.04em;color:#163c2d;margin-bottom:4px}
+.sales-offer-list span{display:block;font-size:14px;line-height:1.7;color:#555}
+.sales-final .sales-primary{background:#b88917;color:#fff}
+.sales-final .sales-primary:hover{background:#a27712}
+
+@media (max-width:980px){
+  .sales-proof-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sales-about-obi-grid,.sales-author-grid{grid-template-columns:1fr}
+  .sales-obi-photo-secondary{transform:none}
+  .sales-principles,.sales-audience-grid{grid-template-columns:1fr}
+  .sales-author-media img{margin-left:0;max-width:280px}
+}
+@media (max-width:680px){
+  .sales-proof-grid{grid-template-columns:1fr 1fr;gap:14px}
+  .sales-proof-item strong{font-size:28px}
+  .sales-about-obi-media{grid-template-columns:1fr 1fr;gap:10px}
+  .sales-about-obi-copy .sales-lead{font-size:17px}
+  .sales-principles h3,.sales-audience-grid h3{font-size:22px}
+}
+
+/* 2026-12-21 Peter Obi photo grid (all user images) */
+.sales-about-obi-media-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:stretch}
+.sales-about-obi-media-grid .sales-obi-photo-card{padding:6px}
+.sales-about-obi-media-grid .sales-obi-photo-card img{aspect-ratio:4/5;object-position:center 20%}
+.sales-about-obi-media-grid .sales-obi-photo-card:nth-child(2) img,
+.sales-about-obi-media-grid .sales-obi-photo-card:nth-child(5) img{aspect-ratio:4/5;object-position:center 15%}
+@media (max-width:980px){
+  .sales-about-obi-media-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:680px){
+  .sales-about-obi-media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .sales-about-obi-media-grid .sales-obi-photo-card{padding:4px}
+}
+
+/* Sales-page-only preface book preview. It reveals a preview, never reader access. */
+.sales-book-preview{position:relative;min-height:650px;padding:0!important;overflow:hidden;perspective:1800px;background:#d6c4a2;border:1px solid #c6a66c;border-radius:10px;box-shadow:0 24px 55px rgba(36,29,18,.2)}
+.sales-book-interior{position:absolute;inset:0;z-index:1;overflow:auto;padding:34px 28px 72px;background:#fffaf0;color:#17140e;opacity:0;visibility:hidden;transform:scale(.98);transition:opacity .35s ease,visibility .35s ease,transform .7s ease}
+.sales-book-preview.is-open .sales-book-interior{opacity:1;visibility:visible;transform:scale(1)}
+.sales-book-cover{position:absolute;inset:0;z-index:3;display:flex;align-items:flex-end;justify-content:flex-end;width:100%;padding:32px 24px;border:0;background-color:#f8f3e8;background-image:url('/assets/images/obi_ism_book_cover.png');background-repeat:no-repeat;background-size:contain;background-position:center;color:#f8f1df;cursor:pointer;transform-origin:left center;backface-visibility:hidden;transition:transform .95s cubic-bezier(.2,.75,.2,1),box-shadow .95s ease}
+.sales-book-cover:hover{box-shadow:18px 0 35px rgba(27,24,16,.35)}
+.sales-book-preview.is-open .sales-book-cover{transform:rotateY(-155deg);pointer-events:none;box-shadow:18px 0 35px rgba(27,24,16,.35)}
+.sales-book-cover-frame{display:none}
+.sales-book-cover-frame img{display:block;width:100%;height:auto;aspect-ratio:2/3;object-fit:cover}
+.sales-book-cover-copy{display:flex;flex-direction:column;align-items:flex-start;gap:9px;max-width:250px;padding:16px 18px;background:rgba(7,28,18,.86);border-left:2px solid #e4c36c;text-align:left;box-shadow:0 14px 34px rgba(0,0,0,.24)}
+.sales-book-cover-copy strong,.sales-book-live{color:#e4c36c;font:900 10px/1.4 system-ui,sans-serif;letter-spacing:.18em}
+.sales-book-cover-copy span{font:700 clamp(28px,4vw,46px)/.98 Georgia,serif;text-transform:uppercase}
+.sales-book-cover-copy small{color:#d9d8cb;font:500 13px/1.5 system-ui,sans-serif}
+.sales-book-controls{position:absolute;right:16px;bottom:14px;left:16px;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sales-book-controls button{border:1px solid #a87918;border-radius:999px;background:#173b29;color:#f6e7b8;cursor:pointer;font:900 10px/1 system-ui,sans-serif;letter-spacing:.1em;padding:11px 14px}
+.sales-book-controls button:hover{background:#24583d}
+.sales-book-controls button[hidden]{display:none}
+.sales-book-live{color:#7a5a13;background:#fffaf0;padding:8px 10px;border-radius:999px}
+.sales-book-live i{display:inline-block;width:7px;height:7px;margin-right:5px;border-radius:50%;background:#c98239;box-shadow:0 0 0 4px #c9823926}
+.sales-book-preview .preface-body{max-height:300px}
+.sales-book-preview .preface-link{margin-bottom:8px}
+@media(max-width:720px){.sales-book-preview{min-height:610px}.sales-book-cover{padding:24px 18px}.sales-book-cover-copy{max-width:280px}.sales-book-cover-copy span{font-size:30px}.sales-book-interior{padding:25px 18px 72px}.sales-book-controls{right:10px;bottom:10px;left:10px}.sales-book-live{font-size:9px}.sales-book-controls button{font-size:9px;padding:10px 11px}}
+@media(prefers-reduced-motion:reduce){.sales-book-cover,.sales-book-interior{transition:none}}
+
+/* balance about-obi media vs text */
+.sales-about-obi-grid{grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:40px;align-items:start}
+.sales-about-obi-media-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.sales-about-obi-media-grid .sales-obi-photo-card{padding:8px}
+.sales-about-obi-media-grid .sales-obi-photo-card img{aspect-ratio:4/5;min-height:260px;object-fit:cover;object-position:center 18%}
+@media (max-width:980px){
+  .sales-about-obi-grid{grid-template-columns:1fr;gap:28px}
+  .sales-about-obi-media-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:680px){
+  .sales-about-obi-media-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .sales-about-obi-media-grid .sales-obi-photo-card img{min-height:180px}
+}
+
+/* Sales hero typewriter and buyer-oriented Peter Obi facts. */
+.sales-hero-copy h1{position:relative}
+.sales-typing-caret{display:inline-block;width:.065em;height:.78em;margin-left:.08em;background:var(--sales-gold);vertical-align:-.06em;animation:sales-caret-blink .9s steps(1,end) infinite}
+@keyframes sales-caret-blink{50%{opacity:0}}
+.sales-did-you-know{max-width:650px;margin:22px 0 0;padding:15px 18px;border-left:2px solid var(--sales-gold);background:rgba(255,255,255,.06);transition:opacity .22s ease,transform .22s ease}
+.sales-did-you-know.is-changing{opacity:0;transform:translateY(5px)}
+.sales-did-you-know-label{display:block;margin-bottom:7px;color:var(--sales-gold);font:900 10px/1.3 system-ui,sans-serif;letter-spacing:.18em}
+.sales-did-you-know p{margin:0;color:#f1eadb;font-size:15px;line-height:1.65}
+.sales-did-you-know a{display:inline-block;margin-top:8px;color:#f0d477;font-size:12px;font-weight:700;letter-spacing:.04em;text-decoration:underline;text-underline-offset:3px}
+
+/* Keep the sales-page purchase card visually identical to checkout. */
+.sales-page .edition{background:#dfb94f;color:#17140e}
+.sales-page .edition .section-label{color:#9a6e1b}
+.sales-page .edition .purchase-box{background:radial-gradient(140% 140% at 50% 0%,#fff7dc 0%,#f7f1e4 100%);border:1px solid rgba(23,20,14,.16);border-radius:16px;box-shadow:0 60px 100px -70px rgba(23,20,14,.9);padding:clamp(22px,3.4vw,30px)}
+.sales-page .edition .purchase-box::before{background:radial-gradient(80% 60% at 50% 0%,rgba(233,196,106,.14) 0%,transparent 72%)}
+.sales-page .edition .purchase-box .small{color:#7a6530}
+.sales-page .edition .purchase-box .purchase-product{color:#24231f}
+.sales-page .edition .purchase-box .purchase-product span{color:#68645b}
+.sales-page .edition .purchase-box .price{color:#625a4b}
+.sales-page .edition .purchase-box .purchase-note,.sales-page .edition .purchase-box .purchase-status{color:#5f584c}
+.sales-page .edition .purchase-box .purchase-button{background:linear-gradient(90deg,#17140e 0%,#231d14 100%);color:var(--sales-gold);border-radius:999px}
+.sales-page .edition-plan-selector{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.sales-page .edition-plan-selector button{display:flex;flex-direction:column;gap:5px;text-align:left;background:#13291e;color:#eee9de;border:1px solid #d8b87555;padding:15px 13px;cursor:pointer;min-width:0;font:inherit;text-wrap:balance}
+.sales-page .edition-plan-selector strong{font:600 15px/1.3 system-ui,sans-serif}
+.sales-page .edition-plan-selector small{font:11px/1.4 system-ui,sans-serif;color:#d1d3c9}
+.sales-page .edition-plan-selector button[aria-pressed=true]{border-color:#f1dba3;background:#214b36;box-shadow:inset 0 -2px #dfbd79}
+.sales-page .annual-benefits{font-size:13px;line-height:1.7;padding-left:19px;color:#24513a}
+.sales-page .annual-unit{font-family:Arial,sans-serif;font-size:12px;letter-spacing:0;color:#6b6356}
+@media(max-width:680px){
+  .sales-did-you-know{margin-top:18px;padding:13px 14px}
+  .sales-did-you-know p{font-size:14px;line-height:1.58}
+  .sales-page .edition-plan-selector{grid-template-columns:1fr}
+}
+@media(prefers-reduced-motion:reduce){
+  .sales-typing-caret{animation:none}
+  .sales-did-you-know{transition:none}
+}
+
+/* Match the focused checkout presentation exactly in the sales purchase section. */
+.sales-page .edition{background:linear-gradient(145deg,#0b100e,#15291e);color:#f4efe5;border-top:1px solid #8f774b55;min-height:72vh;padding-block:clamp(45px,6vw,85px)}
+.sales-page .edition .section-label{color:#d8b875}
+.sales-page .edition .edition-grid{max-width:1180px;align-items:start;gap:clamp(35px,6vw,80px)}
+.sales-page .edition-grid>div:first-child{padding-top:65px}
+.sales-page .edition h2{font-size:clamp(39px,4.6vw,65px);color:#f4efe5}
+.sales-page .edition .edition-grid>div>p:not(.section-label):not(.signed-in-note){color:#d1d7cb}
+.sales-page .edition-plan-group{min-width:0;width:100%;max-width:650px}
+.sales-page .edition-plan-group>.purchase-box{width:100%}
+.sales-page .edition .purchase-box{background:#f8f3e8;border:1px solid #be9e61;border-radius:4px;color:#17231a;padding:clamp(24px,3.2vw,38px);box-shadow:0 18px 80px #0007}
+.sales-page .edition .purchase-box:before{display:none}
+.sales-page .edition .purchase-box .price{font-size:38px;color:#173b29}
+.sales-page .edition .purchase-box .purchase-product{font:400 25px/1.2 Georgia,serif;margin:10px 0 20px;color:#24231f}
+.sales-page .edition .purchase-box .purchase-product span{font:600 12px/1.5 system-ui,sans-serif;color:#5f6557}
+.sales-page .edition .purchase-mode,.sales-page .edition .currency-switch{border-radius:3px;background:#ebe5d9;padding:4px}
+.sales-page .edition .purchase-mode button,.sales-page .edition .currency-option{border-radius:2px;min-height:40px;letter-spacing:.06em}
+.sales-page .edition .purchase-mode button[aria-pressed=true],.sales-page .edition .currency-option[aria-pressed=true]{background:#153b2a;color:#f0d7a4}
+.sales-page .edition .purchase-button{border-radius:3px;min-height:52px;letter-spacing:.08em;border:1px solid #a58040}
+.sales-page .edition .sales-offer-list div{border-top-color:rgba(216,184,117,.38)}
+.sales-page .edition .sales-offer-list strong{color:#f0d8a0}
+.sales-page .edition .sales-offer-list span{color:#d1d7cb}
+.sales-page .edition .read-along-checkout .purchase-product{margin:10px 0 20px}
+.sales-page .edition .read-along-checkout .annual-unit{font:500 14px/1.4 system-ui,sans-serif;letter-spacing:0;color:#5f6557}
+.sales-page .edition .read-along-checkout .purchase-note{color:#5f6557}
+.sales-page .edition .read-along-checkout .annual-benefits{margin:14px 0 12px;color:#24513a;font-size:13px;line-height:1.7;padding-left:19px}
+.sales-page .edition .read-along-checkout .currency-suggestion{color:#4f5d4c;font-size:12px;line-height:1.5;margin:0 0 12px}
+.sales-page .edition .read-along-checkout #annual-email,
+.sales-page .edition .read-along-checkout #annual-phone,
+.sales-page .edition .read-along-checkout #annual-name{background:#fff;border:1px solid #b9b1a0;border-radius:3px;box-sizing:border-box;height:46px;min-height:46px;color:#17231a;font:inherit;font-size:16px;line-height:1.4;padding:12px;width:100%;display:block}
+.sales-page .edition .read-along-checkout #annual-email:focus,
+.sales-page .edition .read-along-checkout #annual-phone:focus,
+.sales-page .edition .read-along-checkout #annual-name:focus{outline:none;border-color:#a58040;box-shadow:0 0 0 3px rgba(216,184,117,.25)}
+.sales-page .edition .read-along-checkout .purchase-field-hint{color:#6c6252}
+.sales-page .edition .read-along-checkout .checkout-reassurance,
+.sales-page .edition .read-along-checkout .purchase-status{color:#5f6557;font-size:11px;line-height:1.5}
+.sales-page .edition .read-along-checkout .gift-redeem{color:#5f6557}
+.sales-page .edition .read-along-checkout .gift-redeem a{color:#24513a}
+@media(max-width:970px){
+  .sales-page .edition-grid>div:first-child{padding-top:0}
+  .sales-page .edition .edition-grid{max-width:720px}
+}
+@media(max-width:600px){
+  .sales-page .edition{padding-block:33px 50px}
+  .sales-page .edition .wrap{width:100%;max-width:none;padding-left:20px;padding-right:20px}
+  .sales-page .edition .edition-grid{width:100%;max-width:none}
+  .sales-page .edition .edition-grid{gap:22px}
+}
+
+/* Make the sales header transparent over the landing film hero. */
+.sales-page .sales-header{position:absolute;top:0;left:0;right:0;z-index:4;background:transparent;border-bottom:0;color:#fff}
+.sales-page .sales-header a{text-shadow:0 1px 12px rgba(0,0,0,.65)}
+
+/* Reuse the landing hero film and motion control without changing the sales copy. */
+.sales-page .sales-hero{position:relative;isolation:isolate;overflow:hidden;background:#05080d;padding-top:120px}
+.sales-page .sales-hero:before{background:linear-gradient(90deg,rgba(2,5,9,.88) 0%,rgba(3,6,10,.57) 45%,rgba(4,7,11,.18) 100%),linear-gradient(0deg,rgba(3,5,8,.94) 0%,rgba(3,5,8,0) 38%);content:"";inset:0;position:absolute;z-index:-1}
+.sales-page .sales-hero video,
+.sales-page .sales-hero .portrait{height:100%;inset:0;object-fit:cover;position:absolute;width:100%;z-index:-2}
+.sales-page .sales-hero .portrait{display:block;max-width:none;max-height:none;width:100%;height:100%;margin:0;filter:none;justify-self:auto;object-position:70% 0%;opacity:.48}
+.sales-page .sales-hero video{opacity:.28}
+.sales-page .sales-hero-grid{position:relative;z-index:1}
+.sales-page .sales-hero .motion-control{background:rgba(7,9,12,.65);border:1px solid rgba(233,199,103,.72);bottom:26px;color:var(--sales-gold);cursor:pointer;font-size:10px;font-weight:900;letter-spacing:.12em;padding:11px 13px;position:absolute;right:5.5vw;z-index:2}
+@media(max-width:720px){
+  .sales-page .sales-header{padding:16px 18px}
+  .sales-page .sales-hero{padding-top:96px}
+  .sales-page .sales-hero:before{background:linear-gradient(90deg,rgba(2,5,9,.9),rgba(3,6,10,.4)),linear-gradient(0deg,rgba(3,5,8,.97),rgba(3,5,8,0) 49%)}
+  .sales-page .sales-hero .portrait{object-position:62% 50%;opacity:.52}
+  .sales-page .sales-hero .motion-control{bottom:18px;right:5.5vw}
+}
+@media(prefers-reduced-motion:reduce){
+  .sales-page .sales-hero video{display:none}
+}

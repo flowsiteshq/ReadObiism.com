@@ -19,7 +19,7 @@ class AlgApiClient {
     };
   }
 
-  // Retrieve current active Base API URL (localStorage override â†’ config default)
+  // Retrieve current active Base API URL (localStorage override → config default)
   getBaseURL() {
     return localStorage.getItem(this.config.storageBaseURLKey) || this.config.apiBaseURL;
   }
@@ -33,7 +33,7 @@ class AlgApiClient {
     }
   }
 
-  // Resolve any endpoint value â€” absolute URL used as-is, relative appended to base
+  // Resolve any endpoint value — absolute URL used as-is, relative appended to base
   resolveEndpoint(endpointOrUrl) {
     if (typeof endpointOrUrl !== 'string') return '';
     if (/^https?:\/\//i.test(endpointOrUrl)) return endpointOrUrl;
@@ -114,7 +114,7 @@ class AlgApiClient {
     // Separate client-only flags from real fetch() RequestInit options.
     // CRITICAL: `mode` here is OUR token-mode flag ('local'|'session').
     // fetch() also has a `mode` field with its own enum (cors/no-cors/same-origin/
-    // navigate) â€” forwarding 'session'/'local' makes fetch() throw, which would
+    // navigate) — forwarding 'session'/'local' makes fetch() throw, which would
     // surface as a bogus "Network Error (Status 0)". Strip our flags out.
     const {
       silent = false,
@@ -397,14 +397,14 @@ class AlgApiClient {
     return res;
   }
 
-  // Get Leads (Dashboard) â€” returns the data array
+  // Get Leads (Dashboard) — returns the data array
   async getLeads() {
     const endpoint = this.endpoint('leadsList', '/leads/list.php');
     const res = await this.request(endpoint);
     return res.data;
   }
 
-  // Create a lead / admissions applicant â€” returns the created record
+  // Create a lead / admissions applicant — returns the created record
   async createLead(payload) {
     const res = await this.request('/leads/create.php', {
       method: 'POST',
@@ -413,7 +413,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Save an access/audit log entry â€” returns the stored entry
+  // Save an access/audit log entry — returns the stored entry
   async saveAccessLog(payload) {
     const res = await this.request('/settings/access-log.php', {
       method: 'POST',
@@ -431,7 +431,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // ---- Admissions pipeline (applicants) â€” DB-authoritative ----
+  // ---- Admissions pipeline (applicants) — DB-authoritative ----
   // Returns { summary, stages } meta plus the applicant array.
   async getApplicants() {
     const res = await this.request('/admissions/applications.php?action=list');
@@ -539,7 +539,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Get Dashboard Statistics â€” returns the data object
+  // Get Dashboard Statistics — returns the data object
   async getDashboardStats() {
     const endpoint = this.endpoint('statsSummary', '/statistics/summary.php');
     const res = await this.request(endpoint);
@@ -790,7 +790,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Switch into a school â€” opens an audited support session server-side
+  // Switch into a school — opens an audited support session server-side
   async impersonateOrganization(orgId, reason = '') {
     const res = await this.request('/organizations/impersonate.php', {
       method: 'POST',
@@ -1266,7 +1266,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Student Information System â€” Learner Directory (school admin) ----
+  // ---- Student Information System — Learner Directory (school admin) ----
 
   // List every student across the caller's campus family (returns { data, meta })
   async getStudents(params = {}) {
@@ -1369,7 +1369,7 @@ class AlgApiClient {
     return true;
   }
 
-  // ---- Teacher Portal â€” Faculty & Instructors (school admin) ----
+  // ---- Teacher Portal — Faculty & Instructors (school admin) ----
 
   // List faculty across the caller's campus family (returns { data, meta })
   async getTeachers(params = {}) {
@@ -1451,7 +1451,7 @@ class AlgApiClient {
     return true;
   }
 
-  // ---- Class Management â€” Class Streams, Arms & Form Teachers (school admin) ----
+  // ---- Class Management — Class Streams, Arms & Form Teachers (school admin) ----
 
   // List every class arm across the caller's campus family (returns { data, meta })
   async getClasses(params = {}) {
@@ -1482,13 +1482,13 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Fetch one class arm's 360Â° dossier (roster + timetable)
+  // Fetch one class arm's 360° dossier (roster + timetable)
   async getClassDossier(id) {
     const res = await this.request(`/classes/dossier.php?id=${encodeURIComponent(id)}`);
     return res.data;
   }
 
-  // Subject Directory â€” one permission-safe payload. Leadership sees the whole
+  // Subject Directory — one permission-safe payload. Leadership sees the whole
   // campus family; teachers only see their own class_subjects allocations.
   async getSubjectDirectory(params = {}) {
     const qs = new URLSearchParams();
@@ -1512,7 +1512,7 @@ class AlgApiClient {
     return await this.request(`/classes/allocations.php${q ? '?' + q : ''}`);
   }
 
-  // Write subject â†” class â†” teacher allocations for one class arm.
+  // Write subject ↔ class ↔ teacher allocations for one class arm.
   // payload.action is 'save' | 'set' | 'delete' (see /classes/allocate.php).
   async saveClassAllocation(payload) {
     const res = await this.request('/classes/allocate.php', {
@@ -1663,7 +1663,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // ---- Assessments & Results â€” Assessment Hub (school admin/teacher) ----
+  // ---- Assessments & Results — Assessment Hub (school admin/teacher) ----
 
   // Command Center payload for the Assessment Hub (returns { data, meta }).
   // Optional params: campus_org_id, term_id.
@@ -1677,7 +1677,7 @@ class AlgApiClient {
     return await this.request(`/assessments/hub.php${q ? '?' + q : ''}`);
   }
 
-  // ---- Assessments & Results â€” Assessment Setup (school admin) ----
+  // ---- Assessments & Results — Assessment Setup (school admin) ----
 
   // Full configuration payload for the Assessment Setup page (returns { data, meta }).
   async getAssessmentSetup(params = {}) {
@@ -1690,7 +1690,7 @@ class AlgApiClient {
     return await this.request(`/assessments/setup.php${q ? '?' + q : ''}`);
   }
 
-  // ---- Assessments & Results â€” Question Banks (school admin/teacher) ----
+  // ---- Assessments & Results — Question Banks (school admin/teacher) ----
 
   // Question banks + questions payload (returns { data, meta }).
   async getQuestionBanks(params = {}) {
@@ -1733,7 +1733,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Assessments & Results â€” Assessment Library (school admin) ----
+  // ---- Assessments & Results — Assessment Library (school admin) ----
 
   // Full library payload (assessments + supporting lists) for PAGE 4.
   async getAssessmentLibrary(params = {}) {
@@ -1817,7 +1817,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Assessments & Results â€” Manual Marking & Score Entry ----
+  // ---- Assessments & Results — Manual Marking & Score Entry ----
 
   // Score entry board (returns { data, meta }).
   // Optional params: class_id (grid roster + scores),
@@ -1842,7 +1842,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Assessments & Results â€” Marking & Moderation ----
+  // ---- Assessments & Results — Marking & Moderation ----
 
   // Marking board (returns { data, meta }).
   // Optional params: assessment_id (objective + subjective answers),
@@ -1868,7 +1868,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Assessments & Results â€” Results Engine ----
+  // ---- Assessments & Results — Results Engine ----
 
   // Results board (returns { data, meta }).
   // Optional params: term_id, class_id, student_id (transcript).
@@ -1894,7 +1894,7 @@ class AlgApiClient {
     });
   }
 
-  // ---- Assessments & Results â€” Report Cards (PAGE 9) ----
+  // ---- Assessments & Results — Report Cards (PAGE 9) ----
 
   // Report cards board (returns { data, meta }).
   // Optional params: term_id, class_id, student_id, org_id (platform).
@@ -1928,7 +1928,7 @@ class AlgApiClient {
     return await this.request(`/assessments/report-cards-verify.php?${qs.toString()}`);
   }
 
-  // ---- Assessments & Results â€” Insights & Analytics (PAGE 10) ----
+  // ---- Assessments & Results — Insights & Analytics (PAGE 10) ----
 
   // Analytics board (returns { data, meta }).
   // Optional params: term_id, class_id, subject_id, org_id (platform).
@@ -1942,7 +1942,7 @@ class AlgApiClient {
     return await this.request(`/assessments/analytics.php${q ? '?' + q : ''}`);
   }
 
-  // ---- Assessments & Results â€” My Assessments (PAGE 11) ----
+  // ---- Assessments & Results — My Assessments (PAGE 11) ----
 
   // The learner/guardian read surface (persona-resolved server-side).
   // Optional params: student_id (parent/staff pick), org_id (platform staff).
@@ -1968,7 +1968,7 @@ class AlgApiClient {
   // ---- Assignment submissions (assessment-type "Assignment") ----
 
   // GET my own submissions (mine=1) or every submission for one assessment
-  // (assessment_id, staff only â€” requires exams.view).
+  // (assessment_id, staff only — requires exams.view).
   async getAssessmentSubmissions(params = {}) {
     const qs = new URLSearchParams();
     Object.keys(params || {}).forEach((k) => {
@@ -2000,7 +2000,7 @@ class AlgApiClient {
     return await this.request(`/assessments/report-card-view.php?${qs.toString()}`);
   }
 
-  // ---- Assessments & Results â€” Settings & Governance (PAGE 12) ----
+  // ---- Assessments & Results — Settings & Governance (PAGE 12) ----
 
   // Governance board (returns { data, meta }): roles + capability matrix,
   // approval pipeline, policies, the canonical show/hide inclusion catalog,
@@ -2260,7 +2260,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Save Project Settings (Dashboard Editor) â€” key/value pairs
+  // Save Project Settings (Dashboard Editor) — key/value pairs
   async settingsSave(section, key, value) {
     const endpoint = this.endpoint('settingsSave', '/settings/save.php');
     const res = await this.request(endpoint, {
@@ -2329,7 +2329,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Identity Numbering â€” read the school's Staff ID / Teacher code /
+  // Identity Numbering — read the school's Staff ID / Teacher code /
   // Student Admission Number schemes for the caller's active campus.
   async numberingGet() {
     const endpoint = this.endpoint('numberingGet', '/settings/numbering-get.php');
@@ -2337,7 +2337,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // Identity Numbering â€” persist the schemes.
+  // Identity Numbering — persist the schemes.
   // schemes: { student:{format,digits}, staff:{...}, teacher:{...} }
   async numberingSave(schemes) {
     const endpoint = this.endpoint('numberingSave', '/settings/numbering-save.php');
@@ -2348,7 +2348,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // ---- Academic Setup â€” Years, Terms, Subjects, Departments (school admin) ----
+  // ---- Academic Setup — Years, Terms, Subjects, Departments (school admin) ----
   // Read the active campus' academic configuration + active year/term context.
   async getAcademicSetup() {
     const res = await this.request('/academic/list.php');
@@ -2425,7 +2425,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // payload: { school_type?, levels? } â€” omitting levels derives them from type.
+  // payload: { school_type?, levels? } — omitting levels derives them from type.
   async saveSchoolLevels(payload) {
     const res = await this.request('/settings/school-levels.php', {
       method: 'POST',
@@ -2445,7 +2445,7 @@ class AlgApiClient {
     return res.data;
   }
 
-  // PUBLIC â€” resolve a school login/full code to public branding (no auth needed).
+  // PUBLIC — resolve a school login/full code to public branding (no auth needed).
   async lookupSchool(code) {
     const res = await this.request('/organizations/lookup.php', {
       method: 'POST',
@@ -2496,7 +2496,7 @@ class AlgApiClient {
   }
 
   // ===========================================================================
-  // School Finance â€” Fee Categories / Items / Discounts / Elections / Invoices
+  // School Finance — Fee Categories / Items / Discounts / Elections / Invoices
   // ===========================================================================
 
   // ---- Fee Categories ----
