@@ -148,6 +148,11 @@
           return;
         }
       }
+      if (next === "bulk-redeem") {
+        const seat = params.get("seat");
+        location.assign("/bulk-redeem" + (seat ? "?seat=" + encodeURIComponent(seat) : ""));
+        return;
+      }
       if (Object.prototype.hasOwnProperty.call(destinations, next)) {
         if (next === "checkout") {
           try { window.OBI_ANALYTICS?.track("checkout_auth_completed"); } catch {}
