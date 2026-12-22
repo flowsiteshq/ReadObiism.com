@@ -81,10 +81,14 @@ test('checkout, landing and sales pages preload the shared Paystack modal helper
     if (file !== 'index.html') {
       const guideAt = html.indexOf('checkout-payment-guide-20261222.js?v=20261222-payment-guide');
       assert.ok(guideAt > helperAt && guideAt < funnelAt, `${file} must load the payment guide before checkout funnel`);
-      assert.match(html, /checkout-payment-guide-20261222\.css\?v=20261222-payment-guide/, `${file} must style the payment guide`);
+      assert.match(html, /checkout-payment-guide-20261222\.css\?v=20261222-payment-guide-2/, `${file} must style the payment guide`);
       assert.match(html, /id="payment-guide"/, `${file} must show the payment process guide`);
       assert.match(html, /id="pay-method-card"/, `${file} must offer the card process`);
       assert.match(html, /id="pay-method-bank"/, `${file} must offer the bank transfer process`);
+      const introAt = html.indexOf('Start the OBI-ISM reading journey.');
+      const guideMarkupAt = html.indexOf('id="payment-guide"');
+      const purchaseAt = html.indexOf('<aside class="purchase-box">');
+      assert.ok(introAt >= 0 && guideMarkupAt > introAt && guideMarkupAt < purchaseAt, `${file} must place the guide in the first edition section before the purchase box`);
     }
   }
   const readAlong = await readFile(new URL('../../assets/js/custom/read-along-checkout-20261214.js', import.meta.url), 'utf8');
