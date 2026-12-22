@@ -1,4 +1,5 @@
-.obi-payment-guide{margin:0 0 14px;border:1px solid rgba(23,59,41,.16);border-radius:12px;background:rgba(255,255,255,.58);color:#173b29;padding:12px 13px 11px;text-align:left}
+.obi-payment-guide{margin:0 0 14px;border:1px solid rgba(190,158,97,.75);border-radius:12px;background:#f8f3e8;box-shadow:0 22px 50px -40px rgba(0,0,0,.65);color:#173b29;padding:12px 13px 11px;text-align:left}
+.edition-grid>div>.obi-payment-guide{margin:22px 0 0;max-width:640px}
 .obi-payment-guide[hidden]{display:none!important}
 .payment-guide-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 9px}
 .payment-guide-title{color:#6d5420;font-size:10px;font-weight:900;letter-spacing:.16em;margin:0;text-transform:uppercase}
