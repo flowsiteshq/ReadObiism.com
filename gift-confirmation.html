@@ -78,8 +78,8 @@
         </div>
         <div class="steps">
           <div class="step"><b>1</b><span>Send the code, or the redeem link, to <strong id="step-name">your friend</strong>.</span></div>
-          <div class="step"><b>2</b><span>They open <strong>Redeem a gift</strong> and enter the code.</span></div>
-          <div class="step"><b>3</b><span>They confirm the email address you entered: <strong id="step-email">their inbox</strong>. The edition then opens on their device.</span></div>
+          <div class="step"><b>2</b><span>They open <strong>Redeem a gift</strong> and enter the code, the email you entered, and a 5-digit reader password.</span></div>
+          <div class="step"><b>3</b><span>Their reader account is created for <strong id="step-email">their inbox</strong>, the edition opens, and they can sign in anytime with their email and password.</span></div>
         </div>
         <p class="note" id="redeem-note"></p>
       </div>
@@ -132,6 +132,7 @@
           `Open this link to unlock it: ${link}`,
           "",
           recipientEmail ? `Use this email when redeeming: ${recipientEmail}` : "",
+          "You will choose a 5-digit reader password so you can sign in with your email and password anytime.",
           message,
         ].filter(Boolean).join("\n");
         const subject = "A gift for you: OBI-ISM digital edition";
@@ -139,7 +140,7 @@
         document.getElementById("share-whatsapp").href = `https://wa.me/?text=${encodeURIComponent(body)}`;
         const note = document.getElementById("redeem-note");
         if (gift.status === "redeemed") {
-          note.textContent = "This code has already been redeemed on a device. If that was not your friend, contact gift support and do not share the code again.";
+          note.textContent = "This code has already been redeemed. If that was not your friend, contact gift support and do not share the code again.";
         } else if (pending) {
           note.textContent = "Payment confirmation is still syncing. Keep this code — it will activate as soon as the payment webhook lands.";
         } else {

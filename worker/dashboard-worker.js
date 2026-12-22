@@ -3377,11 +3377,12 @@ async function giftStatus(request, env) {
   );
 }
 
-/** Recipient unlocks the purchased edition with the code + the email it was sent to. */
+/** Recipient unlocks the purchased edition with the code, recipient email and reader password. */
 async function redeemGift(request, env) {
   const body = await request.json().catch(() => ({}));
   const code = normalizeGiftCode(body.code);
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+  const password = typeof body.password === "string" ? body.password : "";
   const deviceToken = body.device_token;
   if (!validGiftCode(code))
     return reply({ error: "Enter a valid gift code, for example OBI-7K2M-P9QX-4HWD." }, request, {
@@ -3393,6 +3394,12 @@ async function redeemGift(request, env) {
     });
   if (!validDeviceToken(deviceToken))
     return reply({ error: "A secure reader device is required" }, request, { status: 400 });
+  if (!password)
+    return reply(
+      { error: "Enter your password. Choose a 5-digit password if this is your first time." },
+      request,
+      { status: 400 },
+    );
   await ensure(env);
   const rateLimited =
     (await enforceLimit(request, env, "gift-redeem", "gift-redeem-ip", clientIp(request))) ||
@@ -3443,9 +3450,6 @@ async function redeemGift(request, env) {
     bound && bound.device_hash !== "UNBOUND" && !same(bound.device_hash, deviceHash);
 
   if (gift.status === "redeemed") {
-    if (bound && same(bound.device_hash, deviceHash)) {
-      return reply({ session_id: gift.checkout_session_id, alreadyRedeemed: true }, request);
-    }
     if (boundElsewhere)
       return reply({ error: "This gift has already been opened on another device." }, request, {
         status: 409,
@@ -3453,6 +3457,56 @@ async function redeemGift(request, env) {
     // A prior redemption may have been interrupted before the device was bound.
   } else if (gift.status !== "active") {
     return reply({ error: "This gift code is no longer available." }, request, { status: 409 });
+  }
+
+  // Require a reader account so the recipient can sign in with email and
+  // password later and the account appears in the Readers list. Validate the
+  // gift before creating anything; existing accounts may keep a legacy password.
+  const existingAccount = await env.OBI_DB.prepare(
+    "SELECT id,email,password_hash,password_salt FROM obi_accounts WHERE email=?",
+  )
+    .bind(email)
+    .first();
+  let account = existingAccount;
+  let newAccount = null;
+  if (existingAccount) {
+    const loginLimited =
+      (await enforceLimit(request, env, "login", "login-ip", clientIp(request))) ||
+      (await enforceLimit(request, env, "login", "login-account", email));
+    if (loginLimited) return loginLimited;
+    if (
+      !(await passwordDigest(password, existingAccount.password_salt)).startsWith(
+        existingAccount.password_hash,
+      )
+    )
+      return reply(
+        {
+          error:
+            "The password does not match the account for this email. Enter your existing reader password, or reset it if you forgot it.",
+        },
+        request,
+        { status: 401 },
+      );
+  } else {
+    if (!READER_PASSWORD.test(password))
+      return reply({ error: READER_PASSWORD_ERROR }, request, { status: 400 });
+    const registerLimited =
+      (await enforceLimit(request, env, "register", "register-ip", clientIp(request))) ||
+      (await enforceLimit(request, env, "register", "register-email", email));
+    if (registerLimited) return registerLimited;
+    const salt = passwordSalt();
+    newAccount = {
+      id: `acct_${await randomToken(18)}`,
+      email,
+      hash: await passwordDigest(password, salt),
+      salt,
+    };
+    account = { id: newAccount.id, email };
+  }
+
+  let alreadyRedeemed = false;
+  if (gift.status === "redeemed") {
+    alreadyRedeemed = true;
   } else {
     const claimed = await env.OBI_DB.prepare(
       "UPDATE gift_orders SET status='redeemed', redeemed_at=? WHERE code=? AND status='active'",
@@ -3466,19 +3520,55 @@ async function redeemGift(request, env) {
     }
   }
 
-  if (!bound) {
-    await env.OBI_DB.prepare(
-      "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
-    )
-      .bind(gift.checkout_session_id, deviceHash, new Date().toISOString())
-      .run();
-  } else if (bound.device_hash === "UNBOUND") {
-    await env.OBI_DB.prepare(
-      "UPDATE reader_devices SET device_hash=?, claimed_at=? WHERE checkout_session_id=? AND device_hash='UNBOUND'",
-    )
-      .bind(deviceHash, new Date().toISOString(), gift.checkout_session_id)
-      .run();
+  const now = new Date();
+  const sessionToken = await randomToken();
+  const statements = [];
+  if (newAccount) {
+    statements.push(
+      env.OBI_DB.prepare(
+        "INSERT INTO obi_accounts (id,email,password_hash,password_salt,created_at,last_signed_in) VALUES (?,?,?,?,?,?)",
+      ).bind(
+        newAccount.id,
+        newAccount.email,
+        newAccount.hash,
+        newAccount.salt,
+        now.toISOString(),
+        now.toISOString(),
+      ),
+    );
+  } else {
+    statements.push(
+      env.OBI_DB.prepare("UPDATE obi_accounts SET last_signed_in=? WHERE id=?").bind(
+        now.toISOString(),
+        account.id,
+      ),
+    );
   }
+  statements.push(
+    env.OBI_DB.prepare(
+      "INSERT INTO obi_account_sessions (token_hash,account_id,created_at,expires_at) VALUES (?,?,?,?)",
+    ).bind(
+      await hashDeviceToken(sessionToken),
+      account.id,
+      now.toISOString(),
+      new Date(now.getTime() + 2592000000).toISOString(),
+    ),
+  );
+  if (!bound) {
+    statements.push(
+      env.OBI_DB.prepare(
+        "INSERT OR IGNORE INTO reader_devices (checkout_session_id,device_hash,claimed_at) VALUES (?,?,?)",
+      ).bind(gift.checkout_session_id, deviceHash, now.toISOString()),
+    );
+  } else if (bound.device_hash === "UNBOUND") {
+    statements.push(
+      env.OBI_DB.prepare(
+        "UPDATE reader_devices SET device_hash=?, claimed_at=? WHERE checkout_session_id=? AND device_hash='UNBOUND'",
+      ).bind(deviceHash, now.toISOString(), gift.checkout_session_id),
+    );
+  }
+  await env.OBI_DB.batch(statements);
+
   try {
     const metadataJson = JSON.stringify(await requestDeviceMetadata(request));
     await env.OBI_DB.prepare(
@@ -3490,7 +3580,16 @@ async function redeemGift(request, env) {
     /* metadata is optional */
   }
 
-  return reply({ session_id: gift.checkout_session_id, redeemed: true }, request);
+  return reply(
+    {
+      session_id: gift.checkout_session_id,
+      ...(alreadyRedeemed ? { alreadyRedeemed: true } : { redeemed: true }),
+      account: { email },
+      ...(usesBearerAuth(request) ? { token: sessionToken } : {}),
+    },
+    request,
+    { headers: { "set-cookie": authCookie(sessionToken) } },
+  );
 }
 
 async function narration(request, env) {

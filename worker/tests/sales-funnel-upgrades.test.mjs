@@ -70,6 +70,13 @@ test('trust emails, clean URLs, sales visibility, and admin sidebar links are co
     assert.equal(html.includes('sensei30002003@gmail.com'), false, `${file} must not expose personal Gmail`);
     assert.ok(html.includes('admin@readobiism.com'), `${file} should link admin@readobiism.com`);
   }
+  const redeemHtml = await read('redeem.html');
+  assert.match(redeemHtml, /id="password"/);
+  assert.match(redeemHtml, /Choose a 5-digit password/);
+  assert.match(redeemHtml, /const password = passwordInput\.value/);
+  assert.match(redeemHtml, /code, email, password, device_token: deviceToken/);
+  assert.match(redeemHtml, /obi-ism\.session-token/);
+  assert.match(await read('gift-confirmation.html'), /5-digit reader password/);
   const redirects = await read('_redirects');
   assert.match(redirects, /\/sales\s+\/sales\.html\s+200/);
   assert.match(redirects, /\/guide\s+\/guide\.html\s+200/);

@@ -39,6 +39,8 @@ test('direct account creation and sign-in without an edition go straight to chec
  assert.deepEqual(await run({mode:'login'}),['/checkout.html?checkout=continue#edition']);
  assert.deepEqual(await run({search:'?next=reader',mode:'login'}),['/checkout.html?checkout=continue#edition']);
  assert.deepEqual(await run({search:'?next=security',mode:'login'}),['/security']);
+ const seat='seat_'+'a'.repeat(48);
+ assert.deepEqual(await run({search:'?next=bulk-redeem&seat='+seat,mode:'login'}),['/bulk-redeem?seat='+seat]);
 });
 
 test('cookie-based sign-in removes a stale browser token before opening the reader',async()=>{
