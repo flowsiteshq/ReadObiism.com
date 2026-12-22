@@ -48,7 +48,7 @@
       location.assign("/reader?session_id=" + encodeURIComponent(pending));
       return;
     }
-    message("Signed in with Google, but no active edition was found for this account. Return to the website to complete checkout.");
+    location.assign(destinations.checkout);
   }
 
   async function handleCredential(response) {

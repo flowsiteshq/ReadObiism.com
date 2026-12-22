@@ -26,6 +26,21 @@ test('new checkout registration signs in and returns to the saved checkout',asyn
  assert.equal(localStorage.getItem('obi-ism.session-token'),'new-session-token');assert.deepEqual(assigned,['/sales?checkout=continue#edition']);
 });
 
+test('direct account creation and sign-in without an edition go straight to checkout',async()=>{
+ const run=async({search='',mode='login'})=>{
+  const el=elements(),assigned=[];const location={search,hostname:'readobiism.com',port:'',assign:value=>assigned.push(value)};
+  const window={OBI_API:{checkoutDestination:()=>'/checkout.html?checkout=continue#edition',fetch:async()=>({ok:true,json:async()=>({account:{email:'buyer@example.test'},access:false,token:'new-session-token'})})}};
+  vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage:storage(),localStorage:storage(),URLSearchParams,Date,JSON,String,Boolean,console});
+  if(mode==='register') el.get('create-tab').onclick();
+  el.get('identifier').value='buyer@example.test';el.get('password').value=mode==='register'?'12345':'12345678';await el.get('form').onsubmit({preventDefault(){}});
+  return assigned;
+ };
+ assert.deepEqual(await run({mode:'register'}),['/checkout.html?checkout=continue#edition']);
+ assert.deepEqual(await run({mode:'login'}),['/checkout.html?checkout=continue#edition']);
+ assert.deepEqual(await run({search:'?next=reader',mode:'login'}),['/checkout.html?checkout=continue#edition']);
+ assert.deepEqual(await run({search:'?next=security',mode:'login'}),['/security']);
+});
+
 test('cookie-based sign-in removes a stale browser token before opening the reader',async()=>{
  const el=elements(),localStorage=storage(),assigned=[];localStorage.setItem('obi-ism.session-token','expired-token');
  const location={search:'',hostname:'readobiism.com',port:'',assign:value=>assigned.push(value)};

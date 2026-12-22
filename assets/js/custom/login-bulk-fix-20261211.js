@@ -52,11 +52,7 @@
     if (body.access && body.sessionId) { location.assign(`/reader?session_id=${encodeURIComponent(body.sessionId)}`); return; }
     if (body.access) { location.assign("/reader"); return; }
     if (/^obi_[a-z0-9]{16,64}$/.test(pending || "")) { location.assign(`/reader?session_id=${encodeURIComponent(pending)}`); return; }
-    message.textContent = mode === "register"
-      ? "Your account is ready. Get the edition to start reading."
-      : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-    if (checkoutLink) { checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition"; checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →"; checkoutLink.hidden = false; }
-    if (supportLink && mode === "login") supportLink.hidden = false;
+    location.assign(destinations.checkout);
   };
 
   const setMode = (next) => {
@@ -142,17 +138,13 @@
       if (body.verificationRequired) { location.assign("/verify-email" + (activation ? "?activate=" + activation : "")); return; }
       if (activation) { location.assign("/reader?session_id=" + activation); return; }
       const next = params.get("next");
+      const pending = location.hostname === "127.0.0.1" && location.port === "5514"
+        ? localStorage.getItem("obi-ism.local-pending-paystack") : "";
       if (next === "reader" && !body.access) {
         let pendingReader = "";
         try { pendingReader = sessionStorage.getItem("obi-ism.reader-return") || ""; } catch { /* No pending payment return. */ }
         if (!/^(cs_[A-Za-z0-9_]{12,255}|obi_[a-z0-9]{16,64})$/.test(pendingReader)) {
-          message.textContent = "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-          if (checkoutLink) {
-        checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition";
-        checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →";
-        checkoutLink.hidden = false;
-      }
-          if (supportLink) supportLink.hidden = false;
+          location.assign(destinations.checkout);
           return;
         }
       }
@@ -175,15 +167,8 @@
         location.assign(`/reader?session_id=${encodeURIComponent(pending)}`);
         return;
       }
-      message.textContent = mode === "register"
-        ? "Your account is ready. Get the edition to start reading."
-        : "No active edition is linked to this account yet. If you have already paid, check you used the same account or contact support.";
-      if (checkoutLink) {
-        checkoutLink.href = window.OBI_API.checkoutDestination?.() || "/#edition";
-        checkoutLink.textContent = "COMPLETE YOUR OBI-ISM EDITION →";
-        checkoutLink.hidden = false;
-      }
-      if (supportLink && mode === "login") supportLink.hidden = false;
+      try { window.OBI_ANALYTICS?.track("checkout_auth_completed"); } catch {}
+      location.assign(destinations.checkout);
     } catch (error) {
       message.textContent = error instanceof TypeError
         ? "Cannot reach the sign-in service. Please try again."
