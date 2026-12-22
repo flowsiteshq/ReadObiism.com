@@ -43,8 +43,8 @@
   const login = '/login?activate=' + reference;
   function choosePassword(data = {}) {
     action.hidden = true;
-    title.textContent = 'Choose your 8-digit password';
-    detail.textContent = 'This is the email from your payment. Choose 8 numbers you can remember.';
+    title.textContent = 'Choose your 5-digit password';
+    detail.textContent = 'This is the email from your payment. Choose 5 numbers you can remember.';
     const paymentEmail = String(data.email || draftEmail() || '').trim();
     email.value = paymentEmail;
     email.readOnly = Boolean(paymentEmail);
@@ -55,6 +55,11 @@
     event.preventDefault();
     const save = document.getElementById('open-reader');
     if (save.disabled || !form.reportValidity()) return;
+    if (!/^[0-9]{5}$/.test(password.value)) {
+      detail.textContent = 'Choose a password with exactly 5 digits.';
+      password.focus();
+      return;
+    }
     save.disabled = true;
     const paymentEmail = String(email.value || '').trim();
     try {

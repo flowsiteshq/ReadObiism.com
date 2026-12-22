@@ -40,8 +40,8 @@
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    if (newPassword.value.length < 8) {
-      setMessage("Enter a new password of at least 8 characters.");
+    if (!/^[0-9]{5}$/.test(newPassword.value)) {
+      setMessage("Enter a new password with exactly 5 digits.");
       return;
     }
     if (newPassword.value !== confirmPassword.value) {

@@ -66,15 +66,17 @@
     create.classList.toggle("active", creating);
     heading.textContent = creating ? "Create your account." : "Welcome back.";
     sub.textContent = creating
-      ? "Create an account to purchase and return to your edition."
+      ? "Create an account to purchase and return to your edition. Choose a 5-digit password."
       : "Sign in to continue reading your edition.";
     submit.innerHTML = creating ? `CREATE ACCOUNT ${ARROW}` : `SIGN IN ${ARROW}`;
     password.autocomplete = creating ? "new-password" : "current-password";
+    password.minLength = 5;
+    password.maxLength = creating ? 5 : 128;
+    password.pattern = creating ? "[0-9]{5}" : ".*";
+    password.inputMode = creating ? "numeric" : "text";
     if (activation) {
       heading.textContent = creating ? "Set your reader password" : "Sign in to activate your edition";
-      sub.textContent = creating ? "Use your payment email and choose an 8-digit password for future visits." : "Enter the account details you used for this edition.";
-      password.pattern = creating ? "[0-9]{8}" : ".*";
-      password.inputMode = creating ? "numeric" : "text";
+      sub.textContent = creating ? "Use your payment email and choose a 5-digit password for future visits." : "Enter the account details you used for this edition.";
     }
     if (forgot) forgot.hidden = creating;
     message.textContent = "";

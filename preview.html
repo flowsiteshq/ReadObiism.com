@@ -33,7 +33,7 @@
       <form id="preview-register" class="preview-form">
         <label for="preview-name">First name<input id="preview-name" name="name" type="text" autocomplete="given-name" maxlength="80" placeholder="Your first name" required></label>
         <label for="preview-email">Email address<input id="preview-email" name="email" type="email" autocomplete="email" maxlength="254" placeholder="you@example.com" required></label>
-        <label for="preview-password">Create password<input id="preview-password" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="At least 8 characters" required></label>
+        <label for="preview-password">Create 5-digit password<input id="preview-password" name="password" type="password" inputmode="numeric" pattern="[0-9]{5}" autocomplete="new-password" minlength="5" maxlength="5" placeholder="Exactly 5 digits" required></label>
         <label class="consent-row"><input id="preview-marketing" type="checkbox"><span>Send me OBI-ISM reflections and reading updates. I can unsubscribe anytime.</span></label>
         <p class="privacy-note">Your preview account is used to protect your access. See our <a href="/privacy">privacy policy</a>.</p>
         <button class="preview-button" type="submit">START MY FREE CHAPTER <span aria-hidden="true">→</span></button>
@@ -49,7 +49,7 @@
 
   <footer class="preview-footer"><a class="preview-brand" href="/">OBI<span>–ISM</span></a><p>Read the opening. Keep the question. Continue when ready.</p></footer>
   <script src="/assets/js/custom/obi-api.js"></script>
-  <script src="/assets/js/custom/preview.js?v=preview-20261214"></script>
+  <script src="/assets/js/custom/preview.js?v=preview-20261222-5digit"></script>
 <script src="/assets/js/custom/preface-lead-gate-20261221.js"></script>
 </body>
 </html>

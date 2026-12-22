@@ -26,8 +26,8 @@
       <p class="sub" id="security-state">Checking your account...</p>
       <form id="security-form" hidden>
         <label class="field">CURRENT PASSWORD<input id="current-password" type="password" autocomplete="current-password" required></label>
-        <label class="field">NEW PASSWORD<input id="new-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
-        <label class="field">CONFIRM NEW PASSWORD<input id="confirm-password" type="password" minlength="8" maxlength="128" autocomplete="new-password" required></label>
+        <label class="field">NEW 5-DIGIT PASSWORD<input id="new-password" type="password" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" autocomplete="new-password" required></label>
+        <label class="field">CONFIRM NEW PASSWORD<input id="confirm-password" type="password" inputmode="numeric" pattern="[0-9]{5}" minlength="5" maxlength="5" autocomplete="new-password" required></label>
         <button class="submit" id="submit" type="submit">CHANGE PASSWORD <svg class="arrow-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="vertical-align:-2px"><path d="M5 12h14"></path><path d="M12 5l7 7-7 7"></path></svg></button>
         <p class="message" id="message" aria-live="polite"></p>
       </form>
@@ -46,7 +46,7 @@
   </main>
   <script src="assets/js/custom/obi-api.js"></script>
   <script src="assets/js/custom/toast.js"></script>
-  <script src="assets/js/custom/security.js?v=20261111-password-reset"></script>
+  <script src="assets/js/custom/security.js?v=20261222-5digit"></script>
   <script src="assets/js/custom/newsletter-preferences.js"></script>
   <script src="assets/js/custom/clean-url.js?v=funnel20261213"></script>
 <script src="/assets/js/custom/preface-lead-gate-20261221.js"></script>

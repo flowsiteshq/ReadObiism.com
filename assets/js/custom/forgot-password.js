@@ -83,8 +83,8 @@
       setMessage(resetMessage, "Enter the 8-digit code from your email.");
       return;
     }
-    if (newPassword.value.length < 8) {
-      setMessage(resetMessage, "Enter a new password of at least 8 characters.");
+    if (!/^[0-9]{5}$/.test(newPassword.value)) {
+      setMessage(resetMessage, "Enter a new password with exactly 5 digits.");
       return;
     }
     if (newPassword.value !== confirmPassword.value) {
