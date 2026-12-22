@@ -1681,6 +1681,12 @@ async function checkout(request, env) {
         }
       : null;
   const readAlong = body.plan === "read_along";
+  const paymentMethod =
+    body.payment_method === "bank" || body.payment_method === "bank_transfer"
+      ? "bank_transfer"
+      : body.payment_method === "card"
+        ? "card"
+        : "";
   if (readAlong && (!["USD", "NGN"].includes(String(currency).toUpperCase()) || gift)) return reply({error:"The Premium Package is an individual annual plan."},request,{status:400});
   const features = await getFeatureFlags(env);
   if (readAlong && !features.read_along) return reply({error:"Premium Package purchases are temporarily unavailable."},request,{status:503});
@@ -1783,6 +1789,7 @@ async function checkout(request, env) {
       adConsent,
       readAlong ? READ_ALONG_SKU : SKU,
       readAlong ? READ_ALONG_NGN_PRICE : null,
+      paymentMethod,
     );
   }
 
@@ -1898,6 +1905,7 @@ async function paystackCheckout(
   adConsent = false,
   productSku = SKU,
   fixedBaseMinor = null,
+  paymentMethod = "",
 ) {
   if (!env.PAYSTACK_SECRET_KEY?.startsWith("sk_"))
     return reply({ error: "Naira checkout is not configured" }, request, { status: 503 });
@@ -1941,6 +1949,7 @@ async function paystackCheckout(
       currency: "NGN",
       reference,
       callback_url: callback,
+      ...(paymentMethod ? { channels: [paymentMethod] } : {}),
       metadata: {
         cancel_action: callback + "&cancelled=1",
         account_required: "1",
@@ -1953,6 +1962,7 @@ async function paystackCheckout(
         price_minor: String(ngnMinor),
         subtotal_minor: String(quote.subtotal_minor),
         processing_fee_minor: String(quote.fee_minor),
+        ...(paymentMethod ? { payment_method: paymentMethod } : {}),
         ...(attribution ? { landing_page: attribution.landing_page, source: attribution.source, ...(attribution.campaign ? { utm_campaign: attribution.campaign } : {}), ...(attribution.content ? { utm_content: attribution.content } : {}) } : {}),
         ...(adConsent ? { ad_consent: "1" } : {}),
         ...(readerName ? { reader_name: readerName } : {}),
@@ -2010,6 +2020,7 @@ async function paystackCheckout(
       price_minor: String(ngnMinor),
       subtotal_minor: String(quote.subtotal_minor),
       processing_fee_minor: String(quote.fee_minor),
+      ...(paymentMethod ? { payment_method: paymentMethod } : {}),
       ...(readerName ? { reader_name: readerName } : {}),
       ...(gift
         ? {

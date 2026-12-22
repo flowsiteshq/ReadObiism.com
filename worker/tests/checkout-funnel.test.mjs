@@ -67,10 +67,20 @@ const pendingPayment = () => ({
   giftMessage: '',
 });
 
-async function checkoutHarness({ quoteFails = false, fee = 0, accessCode = 'acc_test_12345', modalOpenFails = false, pending = null, statusResponses = [], skipClick = false } = {}) {
+async function checkoutHarness({ quoteFails = false, fee = 0, accessCode = 'acc_test_12345', modalOpenFails = false, pending = null, statusResponses = [], skipClick = false, method = 'card' } = {}) {
   const source = await readFile(new URL('../../assets/js/custom/landing-checkout-funnel-20261206.js', import.meta.url), 'utf8');
   const sessionStorage = storage(), localStorage = storage(), elements = new Map(), requests = [], statusRequests = [], events = [], documentEvents = {};
   let modal = null;
+  const guide = {
+    method,
+    stages: [],
+    availability: [],
+    changeHandler: null,
+    choose(value) {
+      this.method = value === 'bank' ? 'bank' : 'card';
+      this.changeHandler?.(this.method);
+    },
+  };
   function element(id) {
     if (!elements.has(id)) elements.set(id, { value: '', hidden: false, disabled: false, textContent: '', innerHTML: '', events: {}, setAttribute() {}, addEventListener(name, fn) { this.events[name] = fn; }, focus() {}, scrollIntoView() {}, replaceChildren() {}, append() {} });
     return elements.get(id);
@@ -106,6 +116,13 @@ async function checkoutHarness({ quoteFails = false, fee = 0, accessCode = 'acc_
     matchMedia: () => ({ matches: false }),
     OBI_API: { fetch },
     OBI_ANALYTICS: { track: event => events.push(event) },
+    OBI_CHECKOUT_GUIDE: {
+      getMethod: () => guide.method,
+      setMethod: value => { guide.method = value === 'bank' ? 'bank' : 'card'; },
+      setStage: stage => guide.stages.push(stage),
+      setAvailable: value => guide.availability.push(value),
+      onMethodChange: handler => { guide.changeHandler = handler; },
+    },
     OBI_PAYSTACK_INLINE: {
       load: async () => function PaystackPop() {},
       open: async (code, callbacks) => {
@@ -119,23 +136,55 @@ async function checkoutHarness({ quoteFails = false, fee = 0, accessCode = 'acc_
   localStorage.setItem('obi-ism.account-device', 'device-token');
   vm.runInNewContext(source, { window, document, location, navigator: {}, sessionStorage, localStorage, crypto: { getRandomValues: bytes => bytes }, URL, URLSearchParams, Intl, Number, Boolean, String, JSON, console });
   await new Promise(resolve => setImmediate(resolve));
-  if (skipClick) return { requests, statusRequests, events, location, elements, get modal() { return modal; }, documentEvents, localStorage };
+  if (skipClick) return { requests, statusRequests, events, location, elements, guide, get modal() { return modal; }, documentEvents, localStorage };
   element('purchase-email').value = 'guest@example.test';
   element('purchase-phone').value = '+2348012345678';
   await element('buy-edition').events.click();
   await new Promise(resolve => setImmediate(resolve));
-  return { requests, statusRequests, events, location, elements, get modal() { return modal; }, documentEvents, localStorage };
+  return { requests, statusRequests, events, location, elements, guide, get modal() { return modal; }, documentEvents, localStorage };
 }
 
 test('guest starts Paystack checkout in an inline modal with only the receipt email and no account redirect', async () => {
   const result = await checkoutHarness();
   assert.equal(result.requests.length, 1);
   assert.equal(result.requests[0].email, 'guest@example.test');
+  assert.equal(result.requests[0].payment_method, 'card');
   assert.equal('quoted_total_minor' in result.requests[0], true);
   assert.equal(result.modal?.accessCode, 'acc_test_12345');
   assert.equal(result.location.assigned, undefined);
   assert.ok(result.events.includes('checkout_details_completed'));
   assert.ok(result.events.includes('payment_handoff'));
+  assert.ok(result.guide.stages.includes('preparing'));
+});
+
+test('bank transfer choice steers Paystack to bank transfer and shows waiting process guidance', async () => {
+  const result = await checkoutHarness({ method: 'bank' });
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].payment_method, 'bank_transfer');
+  result.modal.callbacks.onLoad();
+  assert.match(result.elements.get('purchase-status').textContent, /Bank transfer is open in the secure Paystack window/);
+  assert.ok(result.guide.stages.includes('modal'));
+  result.modal.callbacks.onBankTransferConfirmationPending();
+  assert.match(result.elements.get('purchase-status').textContent, /bank transfer/);
+  assert.match(result.elements.get('buy-edition').innerHTML, /WAITING FOR PAYMENT/);
+  assert.ok(result.guide.stages.includes('bank-pending'));
+});
+
+test('changing payment method after an interrupted attempt clears pending and starts the chosen method fresh', async () => {
+  const result = await checkoutHarness({ pending: pendingPayment(), statusResponses: [{ status: 'unconfirmed' }], skipClick: true });
+  await new Promise(resolve => setImmediate(resolve));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(result.elements.get('buy-edition').innerHTML, /RESUME PAYMENT/);
+  result.guide.choose('bank');
+  assert.equal(result.localStorage.getItem('obi-ism.pending-paystack'), null);
+  assert.match(result.elements.get('buy-edition').innerHTML, /GET A COPY/);
+  result.elements.get('purchase-email').value = 'guest@example.test';
+  result.elements.get('purchase-phone').value = '+2348012345678';
+  await result.elements.get('buy-edition').events.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(result.requests.length, 1);
+  assert.equal(result.requests[0].payment_method, 'bank_transfer');
+  assert.equal(result.modal?.accessCode, 'acc_test_12345');
 });
 
 test('cancelling Paystack modal stays on checkout with details saved and no payment-return redirect', async () => {

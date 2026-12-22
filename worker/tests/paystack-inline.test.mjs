@@ -74,10 +74,18 @@ test('checkout, landing and sales pages preload the shared Paystack modal helper
   for (const file of ['index.html', 'sales.html', 'checkout.html']) {
     const html = await readFile(new URL(`../../${file}`, import.meta.url), 'utf8');
     const helperAt = html.indexOf('paystack-inline-20261221.js?v=20261221-paystack-modal');
-    const funnelAt = html.indexOf('landing-checkout-funnel-20261206.js?v=20261221-paystack-modal');
+    const funnelAt = html.indexOf('landing-checkout-funnel-20261206.js?v=20261222-payment-guide');
     assert.ok(helperAt >= 0, `${file} must load the Paystack modal helper`);
     assert.ok(funnelAt > helperAt, `${file} must load the helper before checkout funnel`);
     assert.ok(!html.includes('landing-checkout-funnel-20261206.js?v=20261221-payment-password'), `${file} must bust the old funnel cache`);
+    if (file !== 'index.html') {
+      const guideAt = html.indexOf('checkout-payment-guide-20261222.js?v=20261222-payment-guide');
+      assert.ok(guideAt > helperAt && guideAt < funnelAt, `${file} must load the payment guide before checkout funnel`);
+      assert.match(html, /checkout-payment-guide-20261222\.css\?v=20261222-payment-guide/, `${file} must style the payment guide`);
+      assert.match(html, /id="payment-guide"/, `${file} must show the payment process guide`);
+      assert.match(html, /id="pay-method-card"/, `${file} must offer the card process`);
+      assert.match(html, /id="pay-method-bank"/, `${file} must offer the bank transfer process`);
+    }
   }
   const readAlong = await readFile(new URL('../../assets/js/custom/read-along-checkout-20261214.js', import.meta.url), 'utf8');
   assert.match(readAlong, /OBI_PAYSTACK_INLINE\.open/);

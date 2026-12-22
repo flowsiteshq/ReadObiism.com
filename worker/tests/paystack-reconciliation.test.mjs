@@ -112,3 +112,53 @@ test('scheduled Paystack reconciliation grants a successful checkout when the we
     globalThis.fetch = original;
   }
 });
+
+test('Paystack checkout restricts channels to the buyer selected payment method', async () => {
+  const db = database();
+  const env = { OBI_DB: db, PAYSTACK_SECRET_KEY: 'sk_test_fixture' };
+  const original = globalThis.fetch;
+  const initialized = [];
+  globalThis.fetch = async (url, options) => {
+    if (String(url).endsWith('/transaction/initialize')) {
+      initialized.push(JSON.parse(options.body));
+      return Response.json({
+        status: true,
+        data: { authorization_url: 'https://checkout.paystack.com/test', access_code: 'acc_test_12345' },
+      });
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  };
+  try {
+    for (const [requested, expected] of [
+      ['bank_transfer', 'bank_transfer'],
+      ['card', 'card'],
+      ['bank', 'bank_transfer'],
+      [undefined, undefined],
+    ]) {
+      const response = await worker.fetch(new Request('https://readobiism.com/api/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'buyer@example.test',
+          device_token: 'b'.repeat(48),
+          currency: 'NGN',
+          quoted_total_minor: 719993,
+          ...(requested ? { payment_method: requested } : {}),
+        }),
+      }), env);
+      assert.equal(response.status, 200, await response.clone().text());
+      const body = initialized.at(-1);
+      if (expected) {
+        assert.deepEqual(body.channels, [expected]);
+        assert.equal(body.metadata.payment_method, expected);
+        const attempt = db.raw.prepare('SELECT metadata_json FROM paystack_checkout_attempts ORDER BY rowid DESC LIMIT 1').get();
+        assert.equal(JSON.parse(attempt.metadata_json).payment_method, expected);
+      } else {
+        assert.equal('channels' in body, false);
+        assert.equal('payment_method' in body.metadata, false);
+      }
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
