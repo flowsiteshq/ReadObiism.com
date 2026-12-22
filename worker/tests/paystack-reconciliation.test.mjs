@@ -94,7 +94,8 @@ test('scheduled Paystack reconciliation grants a successful checkout when the we
       activationMode: 'register',
       email: 'buyer@example.test',
     });
-    const credentials = { password: '01234567', activation_reference: initialized.reference, device_token: claim.device_token };
+    const credentials = { password: '01234', activation_reference: initialized.reference, device_token: claim.device_token };
+    assert.equal((await post('account/register', { ...credentials, password: '01234567' })).status, 400);
     assert.equal((await post('account/register', { ...credentials, password: 'abcdefgh' })).status, 400);
     assert.equal((await post('account/register', { ...credentials, device_token: 'c'.repeat(48) })).status, 403);
     assert.equal((await post('account/register', { ...credentials, email: 'other@example.test' })).status, 403);
@@ -103,7 +104,7 @@ test('scheduled Paystack reconciliation grants a successful checkout when the we
     assert.equal(account.access, true);
     assert.equal(account.verificationRequired, false);
     assert.equal((await post('reader/claim', claim, account.token)).status, 200);
-    assert.equal((await post('account/register', { ...credentials, password: '22334455' })).status, 409);
+    assert.equal((await post('account/register', { ...credentials, password: '22334' })).status, 409);
     const login = await (await post('account/login', { email: 'buyer@example.test', password: credentials.password })).json();
     assert.equal(login.sessionId, initialized.reference);
     assert.equal((await post('reader/claim', claim, login.token)).status, 200);

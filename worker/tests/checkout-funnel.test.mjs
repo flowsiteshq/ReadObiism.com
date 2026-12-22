@@ -26,7 +26,7 @@ test('Paystack return retries confirmation and activates the verified reference,
     const location = { search: '?session_id=obi_abcdefghijklmnop', replace(url) { this.destination = url; } };
     const fetch = async (path, options) => {
       if (path === '/api/account/register') {
-        assert.deepEqual(JSON.parse(options.body), { activation_reference: 'obi_abcdefghijklmnop', email: 'buyer@example.test', device_token: 'checkout-token', password: '01234567' });
+        assert.deepEqual(JSON.parse(options.body), { activation_reference: 'obi_abcdefghijklmnop', email: 'buyer@example.test', device_token: 'checkout-token', password: '01234' });
         return Response.json({ access: true, verificationRequired: false });
       }
       assert.equal(path, '/api/paystack/status');
@@ -45,7 +45,7 @@ test('Paystack return retries confirmation and activates the verified reference,
       assert.equal(elements.get('activation').hidden, false);
       assert.equal(elements.get('reader-email').value, 'buyer@example.test');
       assert.equal(elements.get('reader-email').readOnly, true);
-      elements.get('reader-password').value = '01234567';
+      elements.get('reader-password').value = '01234';
       await elements.get('activation').submit({ preventDefault() {} });
     }
     assert.equal(location.destination, expected);

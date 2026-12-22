@@ -28,10 +28,14 @@
     create.classList.toggle("active", creating);
     heading.textContent = creating ? "Create your account." : "Welcome back.";
     sub.textContent = creating
-      ? "Create an account before purchase so your edition can be restored securely. Your password is stored as a one-way hash."
+      ? "Create an account before purchase so your edition can be restored securely. Choose a 5-digit password."
       : "Sign in to continue to your protected edition. Your account remembers your access; your original device remains the only authorized reader.";
     submit.innerHTML = creating ? `CREATE ACCOUNT ${ARROW}` : `SIGN IN ${ARROW}`;
     password.autocomplete = creating ? "new-password" : "current-password";
+    password.minLength = 5;
+    password.maxLength = creating ? 5 : 128;
+    password.pattern = creating ? "[0-9]{5}" : ".*";
+    password.inputMode = creating ? "numeric" : "text";
     if (forgot) forgot.hidden = creating;
     message.textContent = "";
   };

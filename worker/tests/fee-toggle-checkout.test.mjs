@@ -40,7 +40,7 @@ function database() {
 
 test('fee disabled for checkout remains valid when re-enabled before payment verification',async()=>{
  const {setFeatureFlag}=await import('../api/src/feature-flags.js');const db=database(),env={OBI_DB:db,PAYSTACK_SECRET_KEY:'sk_test_fixture'};
- const reg=await worker.fetch(new Request('https://readobiism.com/api/account/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'fee@example.test',password:'sample-password-123'})}),env);const token=(await reg.json()).token;
+ const reg=await worker.fetch(new Request('https://readobiism.com/api/account/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'fee@example.test',password:'12345'})}),env);const token=(await reg.json()).token;
  await setFeatureFlag(env,'paystack_processing_charge',false,'admin@example.test');let initialized;const old=globalThis.fetch;
  globalThis.fetch=async(url,opts)=>{if(String(url).includes('/initialize')){initialized=JSON.parse(opts.body);return Response.json({status:true,data:{authorization_url:'https://checkout.paystack.com/test'}})};return Response.json({status:true,data:{id:111,status:'success',reference:initialized.reference,currency:'NGN',amount:initialized.amount,customer:{email:'fee@example.test'},metadata:initialized.metadata}})};
  try{

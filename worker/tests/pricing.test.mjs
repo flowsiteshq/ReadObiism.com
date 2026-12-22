@@ -136,7 +136,7 @@ test('new checkouts quote the saved price', async () => {
   const db = database();
   const env = { OBI_DB: db, PAYSTACK_SECRET_KEY: 'sk_test_fixture' };
   await savePricing(env, { ngnMinor: 800000, usdMinor: 1150 }, 'admin@example.test');
-  const registration = await worker.fetch(request('/api/account/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({email:'buyer@example.test',password:'buyer-password-123'}) }), env);
+  const registration = await worker.fetch(request('/api/account/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({email:'buyer@example.test',password:'12345'}) }), env);
   assert.equal(registration.status, 200, await registration.clone().text());
   const token = (await registration.json()).token;
   assert.ok(token);
@@ -214,7 +214,7 @@ test('getPricing does not leak a stale value after an invalid stored row', async
 
 test('Paystack quote is checked before starting checkout and old prices are rejected', async () => {
   const db = database(), env = { OBI_DB: db, PAYSTACK_SECRET_KEY: 'sk_test_fixture' };
-  const reg = await worker.fetch(request('/api/account/register', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'quote@example.test',password:'quote-password-123'}) }),env);
+  const reg = await worker.fetch(request('/api/account/register', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({email:'quote@example.test',password:'12345'}) }),env);
   const token = (await reg.json()).token;
   const quoteResponse = await worker.fetch(request('/api/paystack/quote?quantity=1'),env);
   const quote = await quoteResponse.json();
@@ -230,7 +230,7 @@ test('Paystack quote is checked before starting checkout and old prices are reje
 
 test('switching the charge after a quote rejects checkout without charging', async()=>{
  const {setFeatureFlag}=await import('../api/src/feature-flags.js');const db=database(),env={OBI_DB:db,PAYSTACK_SECRET_KEY:'sk_test_fixture'};
- const reg=await worker.fetch(request('/api/account/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'switch@example.test',password:'sample-password-123'})}),env);const token=(await reg.json()).token;
+ const reg=await worker.fetch(request('/api/account/register',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email:'switch@example.test',password:'12345'})}),env);const token=(await reg.json()).token;
  const oldQuote=await (await worker.fetch(request('/api/paystack/quote?quantity=1'),env)).json();
  await setFeatureFlag(env,'paystack_processing_charge',false,'admin@example.test');
  let calls=0;const old=globalThis.fetch;globalThis.fetch=async()=>{calls++;throw Error('provider called')};

@@ -64,7 +64,7 @@
     const phone = document.getElementById("phone").value.trim();
     const password = phonePassword.value;
     if (!phone) { phoneMessage("Enter your phone number."); return; }
-    if (password.length < 8) { phoneMessage("Enter a password of at least 8 characters."); return; }
+    if (mode === "register" && !/^[0-9]{5}$/.test(password)) { phoneMessage("Choose a password with exactly 5 digits."); return; }
     const original = phoneSubmit.textContent;
     phoneSubmit.disabled = true;
     phoneSubmit.textContent = "WORKING…";

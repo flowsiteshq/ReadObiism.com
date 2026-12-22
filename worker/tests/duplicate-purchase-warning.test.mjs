@@ -56,7 +56,7 @@ const testEnv = (db) => ({
 async function phoneAccount(env, phone) {
   const response = await worker.fetch(post('/api/account/phone/register', {
     phone,
-    password: 'example-password-123',
+    password: '12345',
   }, '', { origin: false }), env);
   assert.equal(response.status, 200, await response.clone().text());
   return response.json();

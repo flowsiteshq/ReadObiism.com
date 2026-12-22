@@ -46,7 +46,7 @@ const post = (path, body) => new Request(`https://readobiism.com${path}`, {
 test('phone accounts can register, sign in and read their identity', async () => {
   const db = database();
   const env = { OBI_DB: db };
-  const registered = await worker.fetch(post('/api/account/phone/register', { phone: '08012345678', password: 'example-password-123' }), env);
+  const registered = await worker.fetch(post('/api/account/phone/register', { phone: '08012345678', password: '12345' }), env);
   assert.equal(registered.status, 200, await registered.clone().text());
   const registeredBody = await registered.json();
   assert.equal(registeredBody.account.phone, '+2348012345678');
@@ -54,14 +54,14 @@ test('phone accounts can register, sign in and read their identity', async () =>
   assert.ok(registeredBody.token);
   assert.equal(db.raw.prepare('SELECT count(*) n FROM obi_accounts').get().n, 1);
 
-  const duplicate = await worker.fetch(post('/api/account/phone/register', { phone: '+2348012345678', password: 'another-password-123' }), env);
+  const duplicate = await worker.fetch(post('/api/account/phone/register', { phone: '+2348012345678', password: '54321' }), env);
   assert.equal(duplicate.status, 409);
 
-  const login = await worker.fetch(post('/api/account/phone/login', { phone: '08012345678', password: 'example-password-123' }), env);
+  const login = await worker.fetch(post('/api/account/phone/login', { phone: '08012345678', password: '12345' }), env);
   assert.equal(login.status, 200, await login.clone().text());
   assert.equal((await login.json()).account.phone, '+2348012345678');
 
-  const wrong = await worker.fetch(post('/api/account/phone/login', { phone: '+2348012345678', password: 'wrong-password-123' }), env);
+  const wrong = await worker.fetch(post('/api/account/phone/login', { phone: '+2348012345678', password: '00000' }), env);
   assert.equal(wrong.status, 401);
 
   const access = await worker.fetch(new Request('https://readobiism.com/api/account/access', {
@@ -83,7 +83,7 @@ test('phone buyer can pay for a single edition with a real receipt email', async
   };
   const registered = await worker.fetch(post('/api/account/phone/register', {
     phone: '08012345678',
-    password: 'example-password-123',
+    password: '12345',
   }), env);
   const { token } = await registered.json();
   assert.ok(token);
@@ -136,7 +136,7 @@ test('phone buyer uses a real receipt email without changing the login identity'
   };
   const registered = await worker.fetch(post('/api/account/phone/register', {
     phone: '08012345678',
-    password: 'example-password-123',
+    password: '12345',
   }), env);
   const { token } = await registered.json();
   assert.ok(token);

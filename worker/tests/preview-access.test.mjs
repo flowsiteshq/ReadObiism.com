@@ -29,7 +29,7 @@ const post = (path, body, cookie = '') => request(path, {
 test('chapter preview registers a lead and returns only one selected excerpt', async () => {
   const db = database();
   const env = { OBI_DB: db };
-  const registration = await worker.fetch(post('/api/account/register', { email: 'preview@example.test', password: 'password-123' }), env);
+  const registration = await worker.fetch(post('/api/account/register', { email: 'preview@example.test', password: '12345' }), env);
   assert.equal(registration.status, 200);
   const cookie = registration.headers.get('set-cookie').split(';')[0];
   db.raw.prepare('INSERT INTO book_sections (position,section_id,label,title,kind,paragraphs_json) VALUES (?,?,?,?,?,?)').run(1, 'chapter-one', 'CHAPTER 1', 'Character and Choice', 'chapter', JSON.stringify(['Opening paragraph.', 'Second paragraph.', 'Third paragraph.', 'Fourth paragraph.', 'Fifth paragraph.', 'Paid paragraph that must not be returned.']));

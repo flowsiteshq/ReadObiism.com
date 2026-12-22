@@ -46,7 +46,7 @@ const register = (email) =>
   new Request("https://readobiism.com/api/account/register", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ email, password: "example-password-123" }),
+    body: JSON.stringify({ email, password: "12345" }),
   });
 
 test("registration signs the reader in without requiring an email verification code", async () => {

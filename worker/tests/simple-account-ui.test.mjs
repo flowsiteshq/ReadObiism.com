@@ -13,7 +13,7 @@ test('checkout sign-up pre-fills the receipt email and offers sign-in for an exi
  const location={search:'?next=checkout',hostname:'readobiism.com',port:'',assign(){}};
  const window={OBI_API:{fetch:async()=>({ok:false,status:409,json:async()=>({error:'An account already exists for this email. Sign in instead.'})})}};
  vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage,localStorage:storage(),URLSearchParams,Date,JSON,String,Boolean,console});
- assert.equal(el.get('identifier').value,'buyer@example.test');el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
+ assert.equal(el.get('identifier').value,'buyer@example.test');el.get('password').value='12345678';await el.get('form').onsubmit({preventDefault(){}});
  assert.match(el.get('message').textContent,/Sign in to continue/);assert.equal(el.get('heading').textContent,'Welcome back.');assert.equal(el.get('forgot-password').href,'/forgot-password?next=checkout');
 });
 
@@ -22,7 +22,7 @@ test('new checkout registration signs in and returns to the saved checkout',asyn
  const window={OBI_API:{checkoutDestination:()=>'/sales?checkout=continue#edition',fetch:async()=>({ok:true,json:async()=>({account:{email:'buyer@example.test'},access:false,token:'new-session-token'})})}};
  vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage:storage(),localStorage,URLSearchParams,Date,JSON,String,Boolean,console});
  assert.equal(el.get('heading').textContent,'Create your account.');
- el.get('identifier').value='buyer@example.test';el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
+ el.get('identifier').value='buyer@example.test';el.get('password').value='12345';await el.get('form').onsubmit({preventDefault(){}});
  assert.equal(localStorage.getItem('obi-ism.session-token'),'new-session-token');assert.deepEqual(assigned,['/sales?checkout=continue#edition']);
 });
 
@@ -31,7 +31,7 @@ test('cookie-based sign-in removes a stale browser token before opening the read
  const location={search:'',hostname:'readobiism.com',port:'',assign:value=>assigned.push(value)};
  const window={OBI_API:{fetch:async()=>({ok:true,status:200,json:async()=>({account:{email:'reader@example.test'},access:true,sessionId:'obi_abcdefghijklmnop'})})}};
  vm.runInNewContext(loginSource,{window,document:{getElementById:el.get},location,sessionStorage:storage(),localStorage,URLSearchParams,Date,JSON,String,Boolean,console});
- el.get('identifier').value='reader@example.test';el.get('password').value='password-for-test';await el.get('form').onsubmit({preventDefault(){}});
+ el.get('identifier').value='reader@example.test';el.get('password').value='12345678';await el.get('form').onsubmit({preventDefault(){}});
  assert.equal(localStorage.getItem('obi-ism.session-token'),null);assert.deepEqual(assigned,['/reader?session_id=obi_abcdefghijklmnop']);
 });
 
@@ -39,7 +39,7 @@ test('password reset continues to the edition without asking for another sign-in
   const el=elements(),assigned=[],calls=[];const location={search:'',assign:value=>assigned.push(value)};
   const window={OBI_API:{fetch:async(path)=>{calls.push(path);return {ok:true,json:async()=>path.endsWith('/forgot')?{}:{ok:true,access:false}}}},OBI_TOAST:{show(){}}};
   vm.runInNewContext(forgotSource,{window,document:{getElementById:el.get},location,localStorage:storage(),URLSearchParams,setTimeout:fn=>fn(),console});
-  el.get('email').value='buyer@example.test';await el.get('forgot-form').events.submit({preventDefault(){}});el.get('code').value='12345678';el.get('new-password').value='new-password';el.get('confirm-password').value='new-password';await el.get('reset-form').events.submit({preventDefault(){}});
+  el.get('email').value='buyer@example.test';await el.get('forgot-form').events.submit({preventDefault(){}});el.get('code').value='12345678';el.get('new-password').value='12345';el.get('confirm-password').value='12345';await el.get('reset-form').events.submit({preventDefault(){}});
   assert.deepEqual(calls,['/api/account/password/forgot','/api/account/password/reset']);assert.deepEqual(assigned,['/#edition']);
 });
 
@@ -47,7 +47,7 @@ test('password recovery restores the session and opens an existing reader direct
  const el=elements(),assigned=[],localStorage=storage(),location={search:'',assign:value=>assigned.push(value)};
  const window={OBI_API:{fetch:async path=>({ok:true,json:async()=>path.endsWith('/forgot')?{}:{ok:true,access:true,sessionId:'obi_abcdefghijklmnop',token:'fresh-session-token'}})},OBI_TOAST:{show(){}}};
  vm.runInNewContext(forgotSource,{window,document:{getElementById:el.get},location,localStorage,URLSearchParams,setTimeout:fn=>fn(),console});
- el.get('email').value='reader@example.test';await el.get('forgot-form').events.submit({preventDefault(){}});el.get('code').value='12345678';el.get('new-password').value='new-password';el.get('confirm-password').value='new-password';await el.get('reset-form').events.submit({preventDefault(){}});
+ el.get('email').value='reader@example.test';await el.get('forgot-form').events.submit({preventDefault(){}});el.get('code').value='12345678';el.get('new-password').value='12345';el.get('confirm-password').value='12345';await el.get('reset-form').events.submit({preventDefault(){}});
  assert.equal(localStorage.getItem('obi-ism.session-token'),'fresh-session-token');assert.deepEqual(assigned,['/reader?session_id=obi_abcdefghijklmnop']);
 });
 

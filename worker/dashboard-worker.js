@@ -368,6 +368,11 @@ const validEmail = (value) => typeof value === "string" && /^\S+@\S+\.\S+$/.test
 // Phone accounts use a synthetic internal address. That address is an
 // account key, not a mailbox, so it can never be used as a payment receipt.
 const validReceiptEmail = (value) => validEmail(value) && !/@phone\.obiism\.local$/i.test(value);
+// New reader passwords are exactly 5 digits. Existing accounts with older
+// 8-digit passwords still sign in because login verifies the stored hash
+// without imposing the new-password format on it.
+const READER_PASSWORD = /^[0-9]{5}$/;
+const READER_PASSWORD_ERROR = "Choose a password with exactly 5 digits.";
 
 const publicOrigin = (env) =>
   env.OBI_PUBLIC_APP_URL === "https://readobiism.com"
@@ -865,8 +870,8 @@ async function registerAccount(request, env) {
   const reference = body.activation_reference;
   let checkoutProven = false;
   if (reference !== undefined) {
-    if (!validSessionId(reference) || !reference.startsWith("obi_") || !/^[0-9]{8}$/.test(password))
-      return reply({ error: "Choose a password with exactly 8 digits." }, request, { status: 400 });
+    if (!validSessionId(reference) || !reference.startsWith("obi_") || !READER_PASSWORD.test(password))
+      return reply({ error: READER_PASSWORD_ERROR }, request, { status: 400 });
     await ensure(env);
     if (validDeviceToken(body.device_token)) {
       const attempt = await env.OBI_DB.prepare(`SELECT p.purchaser_email, a.receipt_email,
@@ -885,9 +890,9 @@ async function registerAccount(request, env) {
     }
     if (!email) return reply({ error: "Open this payment on the browser you used to pay, or recover your edition using your receipt email.", code: "recover_email" }, request, { status: 403 });
   }
-  if (!/^\S+@\S+\.\S+$/.test(email) || password.length < 8 || password.length > 128)
+  if (!/^\S+@\S+\.\S+$/.test(email) || !READER_PASSWORD.test(password))
     return reply(
-      { error: "Enter a valid email and a password of at least 8 characters." },
+      { error: "Enter a valid email and choose a password with exactly 5 digits." },
       request,
       { status: 400 },
     );
@@ -1075,8 +1080,8 @@ async function resetPassword(request, env) {
   const password = typeof body.password === "string" ? body.password : "";
   if (!validEmail(email) || email.length > 254 || code.length !== 8)
     return reply({ error: "Invalid or expired reset code." }, request, { status: 400 });
-  if (password.length < 8 || password.length > 128)
-    return reply({ error: "Enter a new password of at least 8 characters." }, request, {
+  if (!READER_PASSWORD.test(password))
+    return reply({ error: "Enter a new password with exactly 5 digits." }, request, {
       status: 400,
     });
   await ensure(env);
@@ -1156,8 +1161,8 @@ async function changeAccountPassword(request, env) {
   const body = await request.json().catch(() => ({}));
   const current = typeof body.current_password === "string" ? body.current_password : "";
   const next = typeof body.new_password === "string" ? body.new_password : "";
-  if (next.length < 8 || next.length > 128)
-    return reply({ error: "Enter a new password of at least 8 characters." }, request, {
+  if (!READER_PASSWORD.test(next))
+    return reply({ error: "Enter a new password with exactly 5 digits." }, request, {
       status: 400,
     });
   const rateLimited =
@@ -1326,8 +1331,8 @@ async function registerPhoneAccount(request, env) {
       request,
       { status: 400 },
     );
-  if (password.length < 8 || password.length > 128)
-    return reply({ error: "Enter a password of at least 8 characters." }, request, {
+  if (!READER_PASSWORD.test(password))
+    return reply({ error: READER_PASSWORD_ERROR }, request, {
       status: 400,
     });
   await ensure(env);
@@ -2331,7 +2336,7 @@ async function verifyAndRecordPaystack(request, env, reference, fallbackEmail = 
 
   // Keep the checkout proof on file even for older Paystack payments that
   // were fulfilled before the attempt ledger existed. This lets the returning
-  // buyer set an 8-digit password on the same browser without an email step.
+  // buyer set a 5-digit password on the same browser without an email step.
   if (!gift) {
     await env.OBI_DB.prepare(
       `INSERT INTO paystack_checkout_attempts (reference,purchaser_email,receipt_email,metadata_json,created_at,status)

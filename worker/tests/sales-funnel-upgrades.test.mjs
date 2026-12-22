@@ -193,7 +193,7 @@ test('Stripe checkout preserves /sales cancel_url and analytics records attribut
     OBI_PUBLIC_APP_URL: 'https://readobiism.com',
   };
   // Register and sign in a reader account so checkout succeeds.
-  const reg = await worker.fetch(post('/api/account/register', { email: 'buyer@example.test', password: 'password-for-test' }), env);
+  const reg = await worker.fetch(post('/api/account/register', { email: 'buyer@example.test', password: '12345' }), env);
   assert.equal(reg.status, 200);
   const cookie = reg.headers.get('set-cookie').split(';')[0];
 

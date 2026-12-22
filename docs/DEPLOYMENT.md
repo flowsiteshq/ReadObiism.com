@@ -574,7 +574,7 @@ Registration smoke test (use a unique address, then clean up):
 
 ```powershell
 $email = "deploy.check.$([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds())@example.com"
-$body = @{ email = $email; password = 'diagnostic-password-123' } | ConvertTo-Json
+$body = @{ email = $email; password = '12345' } | ConvertTo-Json
 Invoke-RestMethod -Uri https://readobiism.com/api/account/register `
   -Method Post -ContentType 'application/json' `
   -Headers @{ Origin = 'https://readobiism.com' } -Body $body

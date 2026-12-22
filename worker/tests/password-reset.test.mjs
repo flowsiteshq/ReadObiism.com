@@ -128,7 +128,7 @@ test('forgot and reset password work in local test mode, revoke sessions, and si
   const reset = await worker.fetch(jsonReq('http://127.0.0.1:8799/api/account/password/reset', {
     email: account.email,
     code: forgotBody.testCode,
-    password: 'new-password-456',
+    password: '54321',
   }), env);
   assert.equal(reset.status, 200, await reset.clone().text());
   const resetBody = await reset.json();
@@ -143,8 +143,25 @@ test('forgot and reset password work in local test mode, revoke sessions, and si
 
   const loginOld = await worker.fetch(jsonReq('https://readobiism.com/api/account/login', { email: account.email, password: 'old-password-123' }, { headers: { origin: 'https://readobiism.com' } }), env);
   assert.equal(loginOld.status, 401);
-  const loginNew = await worker.fetch(jsonReq('https://readobiism.com/api/account/login', { email: account.email, password: 'new-password-456' }, { headers: { origin: 'https://readobiism.com' } }), env);
+  const loginNew = await worker.fetch(jsonReq('https://readobiism.com/api/account/login', { email: account.email, password: '54321' }, { headers: { origin: 'https://readobiism.com' } }), env);
   assert.equal(loginNew.status, 200, await loginNew.clone().text());
+});
+
+test('existing 8-digit passwords still sign in while new reader passwords must be 5 digits', async () => {
+  const db = database();
+  const env = { OBI_DB: db };
+  const legacy = await seedAccount(db, { email: 'legacy@example.test', password: '12345678' });
+  const legacyLogin = await worker.fetch(jsonReq('https://readobiism.com/api/account/login', { email: legacy.email, password: '12345678' }, { headers: { origin: 'https://readobiism.com' } }), env);
+  assert.equal(legacyLogin.status, 200, await legacyLogin.clone().text());
+
+  const rejected = await worker.fetch(jsonReq('https://readobiism.com/api/account/register', { email: 'eight@example.test', password: '12345678' }, { headers: { origin: 'https://readobiism.com' } }), env);
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json()).error, /exactly 5 digits/i);
+
+  const accepted = await worker.fetch(jsonReq('https://readobiism.com/api/account/register', { email: 'five@example.test', password: '12345' }, { headers: { origin: 'https://readobiism.com' } }), env);
+  assert.equal(accepted.status, 200, await accepted.clone().text());
+  const fiveLogin = await worker.fetch(jsonReq('https://readobiism.com/api/account/login', { email: 'five@example.test', password: '12345' }, { headers: { origin: 'https://readobiism.com' } }), env);
+  assert.equal(fiveLogin.status, 200, await fiveLogin.clone().text());
 });
 
 test('password reset rejects invalid code and does not reveal account existence', async () => {
@@ -155,7 +172,7 @@ test('password reset rejects invalid code and does not reveal account existence'
   const bad = await worker.fetch(jsonReq('http://127.0.0.1:8799/api/account/password/reset', {
     email: account.email,
     code: '00000000',
-    password: 'new-password-456',
+    password: '54321',
   }), env);
   assert.equal(bad.status, 400);
   assert.equal((await bad.json()).error, 'Invalid or expired reset code.');
@@ -163,7 +180,7 @@ test('password reset rejects invalid code and does not reveal account existence'
   const unknown = await worker.fetch(jsonReq('http://127.0.0.1:8799/api/account/password/reset', {
     email: 'nobody@example.test',
     code: '12345678',
-    password: 'new-password-456',
+    password: '54321',
   }), env);
   assert.equal(unknown.status, 400);
   assert.equal((await unknown.json()).error, 'Invalid or expired reset code.');
@@ -178,13 +195,13 @@ test('change password requires current password and revokes other sessions', asy
 
   const wrong = await worker.fetch(jsonReq('https://readobiism.com/api/account/password/change', {
     current_password: 'wrong-password',
-    new_password: 'new-password-456',
+    new_password: '54321',
   }, { headers: { origin: 'https://readobiism.com', authorization: 'Bearer current-session' } }), env);
   assert.equal(wrong.status, 401);
 
   const ok = await worker.fetch(jsonReq('https://readobiism.com/api/account/password/change', {
     current_password: 'old-password-123',
-    new_password: 'new-password-456',
+    new_password: '54321',
   }, { headers: { origin: 'https://readobiism.com', authorization: 'Bearer current-session' } }), env);
   assert.equal(ok.status, 200, await ok.clone().text());
   assert.equal(db.raw.prepare('SELECT count(*) n FROM obi_account_sessions WHERE token_hash=?').get(await hashDeviceToken('current-session')).n, 1);
