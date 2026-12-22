@@ -32,6 +32,7 @@
   });
 
   const apiFetch = window.OBI_API.fetch;
+  const paymentGuide = window.OBI_CHECKOUT_GUIDE || null;
   const button = document.getElementById("buy-edition");
   if (!button) {
     apiFetch("/api/account/access", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(data => {
@@ -170,6 +171,7 @@
     document.getElementById("currency-ngn").setAttribute("aria-pressed", String(naira));
     document.getElementById("currency-usd").setAttribute("aria-pressed", String(!naira));
     if (phone) phone.placeholder = phonePlaceholder(currency);
+    paymentGuide?.setAvailable?.(naira);
     hideWarning();
     restoreStatus();
   };
@@ -374,6 +376,12 @@
       restoreStatus();
     });
   });
+  paymentGuide?.onMethodChange?.(() => {
+    if (submitting) return;
+    if (pendingPayment) clearPendingPayment();
+    hideWarning();
+    restoreStatus();
+  });
   giftNoteToggle.addEventListener("click", () => {
     const open = giftNoteField.hidden;
     giftNoteField.hidden = !open;
@@ -410,35 +418,52 @@
       return saved;
     } catch { return null; }
   };
-  const openPaystackModal = async ({ reference, accessCode, mode }) => window.OBI_PAYSTACK_INLINE.open(accessCode, {
-    onLoad: () => {
-      updateStatus("Complete your payment in the secure Paystack window. Your details are saved here.");
-      setButtonLabel(mode === "gift" ? "COMPLETE GIFT PAYMENT" : "COMPLETE PAYMENT");
-    },
-    onSuccess: () => {
-      try { window.OBI_ANALYTICS?.track("payment_success", { currency: "NGN", mode }); } catch {}
-      clearPendingPayment();
-      location.assign(`/payment-return?session_id=${encodeURIComponent(reference)}${mode === "gift" ? "&gift=1" : ""}`);
-    },
-    onCancel: () => {
-      try { window.OBI_ANALYTICS?.track("checkout_modal_cancelled", { currency: "NGN", mode }); } catch {}
-      clearPendingPayment();
-      submitting = false;
-      resetButton();
-      updateStatus("Payment was not completed. Your edition is not unlocked yet. Your details are saved—try secure payment again when you're ready.");
-    },
-    onError: () => {
-      try { window.OBI_ANALYTICS?.track("payment_modal_error", { currency: "NGN", mode }); } catch {}
-      clearPendingPayment();
-      submitting = false;
-      resetButton();
-      updateStatus("The secure payment window could not finish. Your details are still here—please try again.");
-    },
-    onBankTransferConfirmationPending: () => {
-      updateStatus("Waiting for your bank transfer to confirm. You can switch to your bank app and come back here.");
-      setButtonLabel("WAITING FOR PAYMENT");
-    }
-  });
+  const openPaystackModal = async ({ reference, accessCode, mode }) => {
+    const activeMethod = () => paymentGuide?.getMethod?.() === "bank" ? "bank" : "card";
+    return window.OBI_PAYSTACK_INLINE.open(accessCode, {
+      onLoad: () => {
+        const method = activeMethod();
+        paymentGuide?.setStage?.("modal");
+        updateStatus(method === "bank"
+          ? "Bank transfer is open in the secure Paystack window. Follow the account details shown there from your bank app. Keep this page open."
+          : "Card payment is open in the secure Paystack window. Enter your card details and approve. Keep this page open.");
+        setButtonLabel(mode === "gift" ? "COMPLETE GIFT PAYMENT" : "COMPLETE PAYMENT");
+      },
+      onSuccess: () => {
+        paymentGuide?.setStage?.("success");
+        try { window.OBI_ANALYTICS?.track("payment_success", { currency: "NGN", mode }); } catch {}
+        clearPendingPayment();
+        location.assign(`/payment-return?session_id=${encodeURIComponent(reference)}${mode === "gift" ? "&gift=1" : ""}`);
+      },
+      onCancel: () => {
+        paymentGuide?.setStage?.("ready");
+        try { window.OBI_ANALYTICS?.track("checkout_modal_cancelled", { currency: "NGN", mode }); } catch {}
+        clearPendingPayment();
+        submitting = false;
+        resetButton();
+        updateStatus("Payment was not completed. Your edition is not unlocked yet. Your details are saved—try secure payment again when you're ready.");
+      },
+      onError: () => {
+        paymentGuide?.setStage?.("ready");
+        try { window.OBI_ANALYTICS?.track("payment_modal_error", { currency: "NGN", mode }); } catch {}
+        clearPendingPayment();
+        submitting = false;
+        resetButton();
+        updateStatus("The secure payment window could not finish. Your details are still here—please try again.");
+      },
+      onBankTransferConfirmationPending: () => {
+        paymentGuide?.setMethod?.("bank");
+        paymentGuide?.setStage?.("bank-pending");
+        updateStatus("Waiting for your bank transfer to confirm. You can switch to your bank app and come back here.");
+        setButtonLabel("WAITING FOR PAYMENT");
+      },
+      onBankTransferReceived: () => {
+        paymentGuide?.setMethod?.("bank");
+        paymentGuide?.setStage?.("confirming");
+        updateStatus("Bank transfer received. Confirming your payment — keep this page open.");
+      }
+    });
+  };
   let resumeCheckout = false;
   setMode(purchaseMode);
   if (dedicatedCheckout) setCurrency(currency);
@@ -485,6 +510,7 @@
     currencyChosen = true;
     setMode(saved.mode === "gift" ? "gift" : "self");
     setCurrency(saved.currency === "USD" ? "USD" : "NGN");
+    if (saved.method === "card" || saved.method === "bank") paymentGuide?.setMethod?.(saved.method);
     if (email) email.value = saved.email || "";
     if (phone) phone.value = saved.phone || "";
     if (readerName) readerName.value = saved.readerName || "";
@@ -499,6 +525,7 @@
     if (showChecking) {
       submitting = true;
       button.disabled = true;
+      paymentGuide?.setStage?.("checking");
       setButtonLabel("CHECKING PAYMENT…");
       updateStatus("Checking your last secure payment…");
     }
@@ -510,18 +537,21 @@
         if (pendingPayment !== saved) return;
         if (data?.status === "paid") {
           clearPendingPayment();
+          paymentGuide?.setStage?.("success");
           location.assign(`/payment-return?session_id=${encodeURIComponent(saved.reference)}${saved.mode === "gift" ? "&gift=1" : ""}`);
           return;
         }
         if (data?.status === "failed" || data?.status === "inactive") {
           clearPendingPayment();
           if (showChecking) { submitting = false; resetButton(); }
+          paymentGuide?.setStage?.("ready");
           updateStatus("Your previous payment was not completed. Please try secure payment again.");
           return;
         }
         if (showChecking) {
           submitting = false;
           resetButton();
+          paymentGuide?.setStage?.("ready");
           setButtonLabel("RESUME PAYMENT");
           updateStatus("Your last payment window was interrupted. Resume secure payment to finish—no need to start over.");
         }
@@ -530,6 +560,7 @@
         if (pendingPayment !== saved || !showChecking) return;
         submitting = false;
         resetButton();
+        paymentGuide?.setStage?.("ready");
         setButtonLabel("RESUME PAYMENT");
         updateStatus("Your last payment window was interrupted. Resume secure payment to finish—no need to start over.");
       });
@@ -699,6 +730,7 @@
       try { void Promise.resolve(window.OBI_PAYSTACK_INLINE.load()).catch(() => {}); } catch {}
     }
     clearPendingPayment();
+    paymentGuide?.setStage?.("preparing");
     try {
       const deviceToken = localStorage.getItem("obi-ism.account-device") || newDeviceToken();
       localStorage.setItem("obi-ism.account-device", deviceToken);
@@ -707,11 +739,12 @@
       try { attribution = window.OBI_ANALYTICS?.attribution?.() || null; } catch {}
       let adConsent = false;
       try { adConsent = !navigator.globalPrivacyControl && navigator.doNotTrack !== "1" && window.doNotTrack !== "1" && localStorage.getItem("obi-ism.marketing-consent") === "yes"; } catch {}
-      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, phone: phoneValue, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? (paystackQuote ? { quoted_total_minor: paystackQuote.total_minor } : {}) : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
+      const response = await apiFetch("/api/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: value, phone: phoneValue, device_token: deviceToken, currency, reader_name: readerName ? readerName.value.trim() : "", return_page: returnPage, ...(attribution ? { attribution } : {}), ad_consent: adConsent, ...(gift || {}), ...(currency === "NGN" ? { payment_method: paymentGuide?.getMethod?.() === "bank" ? "bank_transfer" : "card", ...(paystackQuote ? { quoted_total_minor: paystackQuote.total_minor } : {}) } : { quoted_unit_minor: Math.round(pricing.USD.amount * 100) }), ...(confirmDuplicate ? { confirm_duplicate: true } : {}) }) });
       const body = await response.json().catch(() => ({}));
       if (response.status === 409 && body.code === "price_review_required" && body.quote && Number.isSafeInteger(body.quote.total_minor)) {
         paystackQuote = body.quote;
         submitting = false;
+        paymentGuide?.setStage?.("ready");
         const summary = `Edition ${money(body.quote.subtotal_minor)} + payment charge ${money(body.quote.fee_minor)} = total ${money(body.quote.total_minor)} NGN.`;
         pendingCheckout = { kind: "review", confirmedDuplicate: confirmDuplicate, total: body.quote.total_minor };
         if (warning && warningText && warningConfirm) {
@@ -733,7 +766,7 @@
       }
       if (response.status === 409 && body.code === "price_changed") {
         try { window.OBI_ANALYTICS?.track("checkout_price_changed", { currency, mode: purchaseMode }); } catch {}
-        submitting = false; hideWarning();
+        submitting = false; paymentGuide?.setStage?.("ready"); hideWarning();
         if (currency === "USD") {
           usdPriceConfirmed = false;
           try { await refreshPricing(); } catch {}
@@ -744,6 +777,7 @@
       if (response.status === 409 && body.requires_confirmation) {
         try { window.OBI_ANALYTICS?.track("checkout_duplicate", { currency, mode: purchaseMode }); } catch {}
         submitting = false;
+        paymentGuide?.setStage?.("ready");
         pendingCheckout = { kind: "duplicate", total: reviewedTotal };
         if (warning && warningText && warningConfirm) {
           warningText.textContent = body.warning || body.error || "This email already has an active edition. Continuing will buy a separate fresh edition.";
@@ -796,6 +830,7 @@
           savedAt: Date.now(),
           mode: purchaseMode,
           currency,
+          method: paymentGuide?.getMethod?.() === "bank" ? "bank" : "card",
           email: value,
           phone: phoneValue,
           readerName: readerName?.value || "",
@@ -809,6 +844,7 @@
           return;
         } catch {
           clearPendingPayment();
+          paymentGuide?.setStage?.("ready");
           try { window.OBI_ANALYTICS?.track("payment_modal_fallback", { currency, mode: purchaseMode }); } catch {}
         }
       }
@@ -817,6 +853,7 @@
       try { window.OBI_ANALYTICS?.track("payment_initialization_failed", { currency, mode: purchaseMode }); } catch {}
       try { window.OBI_ANALYTICS?.track("checkout_failed", { currency, mode: purchaseMode }); } catch {}
       submitting = false;
+      paymentGuide?.setStage?.("ready");
       hideWarning();
       updateStatus(error.message || "Secure checkout could not be started. Your details are still here—please try again.");
     }
@@ -826,10 +863,12 @@
     const saved = pendingPayment;
     if (saved.currency !== currency || saved.mode !== purchaseMode) {
       clearPendingPayment();
+      paymentGuide?.setStage?.("ready");
       return startCheckout(false);
     }
     submitting = true;
     button.disabled = true;
+    paymentGuide?.setStage?.("preparing");
     setButtonLabel(purchaseMode === "gift" ? "PREPARING GIFT PAYMENT…" : "PREPARING SECURE PAYMENT…");
     updateStatus("Reopening your secure payment window…");
     if (window.OBI_PAYSTACK_INLINE?.load) {
@@ -840,6 +879,7 @@
       return;
     } catch {
       clearPendingPayment();
+      paymentGuide?.setStage?.("ready");
       try {
         const fallback = new URL(saved.url);
         if (fallback.protocol === "https:" && fallback.hostname === "checkout.paystack.com") {
