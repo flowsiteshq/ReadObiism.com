@@ -32,11 +32,13 @@ test('manual messages are idempotent and restricted to reader emails',async()=>{
 test('manual messages support selected leads and comma-separated custom addresses',async()=>{
  const {db,env}=setup();
  const now='2026-12-24T09:00:00.000Z';
- await captureMarketingLead(env,{email:'lead@example.test',name:'Lead',source:'facebook_lead_ad',lead_magnet:'seven_questions_success',marketing:true,consent_source:'facebook'});
+ await captureMarketingLead(env,{email:'lead@example.test',name:'Lead',source:'facebook_lead_ad',lead_magnet:'seven_questions_success',marketing:false});
  const leads=await adminNewsletters(post('/api/admin/newsletters',{requestId:'c'.repeat(32),audience:'leads',emails:['lead@example.test','not-consented@example.test'],subject:'Lead update',message:'Hello lead'}),env,admin);
  assert.equal(leads.status,201);assert.equal((await leads.json()).queued,1);
+ assert.equal(db.raw.prepare("SELECT marketing_consent FROM marketing_leads WHERE email='lead@example.test'").get().marketing_consent,0);
+ db.raw.prepare("INSERT INTO guide_leads(email,name,consent_notice,source,consented_at,unsubscribed_at,unsubscribe_hash) VALUES(?,?,?,?,?,?,?)").run('guide-unsub@example.test','','fixture','guide',now,now,'token-hash');
  db.raw.prepare("INSERT OR REPLACE INTO newsletter_unsubscribes(email,unsubscribed_at) VALUES (?,?)").run('blocked@example.test',now);
- const custom=await adminNewsletters(post('/api/admin/newsletters',{requestId:'d'.repeat(32),audience:'custom',emails:['random@example.test','second@example.test','blocked@example.test'],subject:'Custom update',message:'Hello'}),env,admin);
+ const custom=await adminNewsletters(post('/api/admin/newsletters',{requestId:'d'.repeat(32),audience:'custom',emails:['random@example.test','second@example.test','blocked@example.test','guide-unsub@example.test'],subject:'Custom update',message:'Hello'}),env,admin);
  assert.equal(custom.status,201);assert.equal((await custom.json()).queued,2);
 });
 test('provider quota retries without duplication and uncertain sends stop after a day',async t=>{

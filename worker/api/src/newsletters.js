@@ -78,7 +78,13 @@ async function queueExplicitRecipients(env, campaignId, emails, now) {
     const withdrawn = await env.OBI_DB.prepare(
       'SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL'
     ).bind(email).first();
-    if (unsubscribed || withdrawn) continue;
+    const guideUnsubscribed = await env.OBI_DB.prepare(
+      'SELECT email FROM guide_leads WHERE lower(trim(email))=? AND unsubscribed_at IS NOT NULL'
+    ).bind(email).first();
+    const leadUnsubscribed = await env.OBI_DB.prepare(
+      "SELECT email FROM marketing_leads WHERE email=? AND (deleted_at IS NOT NULL OR status='unsubscribed')"
+    ).bind(email).first();
+    if (unsubscribed || withdrawn || guideUnsubscribed || leadUnsubscribed) continue;
     const result = await env.OBI_DB.prepare(
       "INSERT OR IGNORE INTO newsletter_deliveries(id,campaign_id,email,unsubscribe_token,status,created_at,next_attempt_at) VALUES ('mail_'||lower(hex(randomblob(16))),?,?,lower(hex(randomblob(32))),'pending',?,?)"
     ).bind(campaignId, email, now, now).run();
@@ -155,11 +161,12 @@ export async function adminNewsletters(request, env, admin) {
     const eligible=[];
     for (const leadEmail of explicitEmails) {
       const lead=await db.prepare(
-        'SELECT email FROM marketing_leads WHERE email=? AND marketing_consent=1 AND deleted_at IS NULL'
+        "SELECT email FROM marketing_leads WHERE email=? AND deleted_at IS NULL AND status<>'unsubscribed'"
       ).bind(leadEmail).first();
       if (!lead) continue;
       if (await db.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(leadEmail).first()) continue;
       if (await db.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL').bind(leadEmail).first()) continue;
+      if (await db.prepare('SELECT email FROM guide_leads WHERE lower(trim(email))=? AND unsubscribed_at IS NOT NULL').bind(leadEmail).first()) continue;
       eligible.push(leadEmail);
     }
     if (!eligible.length) return json({error:'No eligible marketing leads matched this selection.'},422);
@@ -173,6 +180,7 @@ export async function adminNewsletters(request, env, admin) {
   const existing=await db.prepare('SELECT audience,subject,message,created_by,created_at FROM newsletter_campaigns WHERE id=?').bind(campaignId).first();
   if (!existing || existing.audience!==audienceKey || existing.subject!==subject || existing.message!==message || existing.created_by!==admin.admin_email) return json({error:'This request was already used for a different message. Please refresh.'},409);
   if (audience==='leads'||audience==='custom') {
+    await ensureMarketingLeadSchema(db);
     await queueExplicitRecipients(env,campaignId,explicitEmails,now);
   } else {
     await queueRecipients(env,campaignId,audience==='one'?email:'',now,existing.created_at);
