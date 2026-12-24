@@ -12,53 +12,30 @@
   const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   let requestId = makeId();
   const messageEditor = $('newsletter-message');
-  function sanitizeEditorHtml(html) {
-    const template = document.createElement('template');
-    template.innerHTML = String(html || '');
-    const allowed = new Set(['P','BR','STRONG','B','EM','I','U','S','H2','H3','BLOCKQUOTE','UL','OL','LI','A','DIV']);
-    for (const element of [...template.content.querySelectorAll('*')]) {
-      if (!allowed.has(element.tagName)) {
-        if (element.tagName === 'SCRIPT' || element.tagName === 'STYLE' || element.tagName === 'IFRAME' || element.tagName === 'OBJECT') element.remove();
-        else element.replaceWith(...element.childNodes);
-        continue;
-      }
-      for (const attribute of [...element.attributes]) {
-        if (element.tagName !== 'A' || attribute.name !== 'href') element.removeAttribute(attribute.name);
-      }
-      if (element.tagName === 'A') {
-        const href = element.getAttribute('href') || '';
-        if (!/^https?:\/\//i.test(href) && !/^mailto:/i.test(href)) element.replaceWith(...element.childNodes);
-        else element.setAttribute('rel', 'noopener');
-      }
-    }
-    return template.innerHTML.trim();
-  }
-  function editorText() {
-    return messageEditor.innerText.replace(/\u00a0/g, ' ').trim();
-  }
   function setupRichEditor() {
-    document.querySelectorAll('[data-editor-command]').forEach(button => {
-      button.addEventListener('mousedown', event => event.preventDefault());
-      button.addEventListener('click', () => {
-        messageEditor.focus();
-        const command = button.dataset.editorCommand;
-        let value = button.dataset.editorValue || null;
-        if (command === 'createLink') {
-          const selected = window.getSelection()?.toString().trim();
-          if (!selected) { status.textContent = 'Select text first, then add a link.'; return; }
-          value = window.prompt('Link URL (https://...)');
-          if (!value) return;
-          if (!/^https?:\/\//i.test(value) && !/^mailto:/i.test(value)) value = 'https://' + value;
-        }
-        document.execCommand(command, false, value);
-      });
-    });
-    messageEditor.addEventListener('paste', event => {
-      event.preventDefault();
-      const html = event.clipboardData?.getData('text/html') || '';
-      const text = event.clipboardData?.getData('text/plain') || '';
-      const clean = sanitizeEditorHtml(html || text.replace(/[&<>]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[char])).replace(/\r?\n/g, '<br>'));
-      document.execCommand('insertHTML', false, clean);
+    if (!window.tinymce) {
+      status.textContent = 'The rich text editor could not load.';
+      return;
+    }
+    window.tinymce.init({
+      selector: '#newsletter-message',
+      license_key: 'gpl',
+      base_url: '/assets/vendor/tinymce',
+      suffix: '.min',
+      height: 300,
+      menubar: false,
+      branding: false,
+      promotion: false,
+      resize: true,
+      plugins: 'advlist autolink lists link charmap preview anchor searchreplace visualblocks code fullscreen table help wordcount',
+      toolbar: 'undo redo | blocks | bold italic underline | alignleft aligncenter alignright | bullist numlist blockquote | link table | removeformat | code',
+      paste_as_text: false,
+      paste_data_images: false,
+      convert_urls: false,
+      skin: 'oxide',
+      content_css: 'default',
+      placeholder: 'Write your message... Paste from another document to preserve formatting.',
+      content_style: 'body { font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.7; color: #5f584c; } h2 { font-size: 22px; } h3 { font-size: 18px; } blockquote { border-left: 3px solid #d5ac47; margin-left: 0; padding-left: 14px; color: #5f584c; }'
     });
   }
   setupRichEditor();
@@ -178,11 +155,13 @@
     const mode = audience.value;
     const selectedLeads = [...document.querySelectorAll('input[name="newsletter-lead"]:checked')].map(input => input.value);
     const customEmails = $('newsletter-custom-emails').value.split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
-    const richMessage = sanitizeEditorHtml(messageEditor.innerHTML);
-    if (!editorText()) {
+    const editor = window.tinymce?.get('newsletter-message');
+    const richMessage = editor ? editor.getContent({ format: 'html' }).trim() : messageEditor.value.trim();
+    const plainMessage = editor ? editor.getContent({ format: 'text' }).trim() : richMessage;
+    if (!plainMessage) {
       submit.disabled = false;
       status.textContent = 'Enter a message before queueing.';
-      messageEditor.focus();
+      editor ? editor.focus() : messageEditor.focus();
       return;
     }
     const body={
@@ -207,7 +186,10 @@
       if(!response.ok) { if ([400,403,404,422,503].includes(response.status)) sessionStorage.removeItem('obi-ism.pending-newsletter-request'); throw new Error(data.error || 'Could not queue the message.'); }
       sessionStorage.removeItem('obi-ism.pending-newsletter-request');
       status.textContent = data.queued ? 'Queued for '+data.queued+' reader'+(data.queued===1?'':'s')+'.' : 'No eligible readers matched this message.';
-      form.reset(); messageEditor.replaceChildren(); selectAudience(); requestId=makeId(); await load();
+      form.reset();
+      if (editor) editor.setContent('');
+      else messageEditor.value='';
+      selectAudience(); requestId=makeId(); await load();
     } catch(error) { status.textContent=error.message || 'Could not queue the message. Please retry.'; }
     finally { submit.disabled=false; }
   });
