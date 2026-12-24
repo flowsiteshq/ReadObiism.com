@@ -11,8 +11,54 @@
   refresh.insertAdjacentElement('afterend', processButton);
   const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   let requestId = makeId();
-  function selectAudience() { const one = audience.value === 'one'; $('newsletter-recipient-field').hidden = !one; recipient.required = one; }
-  audience.addEventListener('change', selectAudience);
+  function selectAudience() {
+    const mode = audience.value;
+    $('newsletter-recipient-field').hidden = mode !== 'one';
+    $('newsletter-leads-field').hidden = mode !== 'leads';
+    $('newsletter-custom-field').hidden = mode !== 'custom';
+    recipient.required = mode === 'one';
+    $('newsletter-custom-emails').required = mode === 'custom';
+  }
+  async function loadLeadOptions() {
+    const list = $('newsletter-leads-list');
+    const leadStatus = $('newsletter-leads-status');
+    leadStatus.textContent = 'Loading marketing leads...';
+    list.replaceChildren();
+    try {
+      const response = await window.OBI_API.fetch('/api/admin/leads?purchase=no', { credentials: 'same-origin', cache: 'no-store' });
+      if (response.status === 401) { location.replace('/admin/login.html'); return; }
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not load marketing leads.');
+      const eligible = (data.items || []).filter(item => Number(item.marketing_consent) === 1 && !item.unsubscribed && item.status !== 'unsubscribed');
+      if (!eligible.length) {
+        leadStatus.textContent = 'No eligible marketing leads with recorded consent.';
+        return;
+      }
+      leadStatus.textContent = `${eligible.length} eligible lead${eligible.length === 1 ? '' : 's'} available.`;
+      for (const item of eligible) {
+        const label = document.createElement('label');
+        label.className = 'newsletter-lead-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.name = 'newsletter-lead';
+        checkbox.value = String(item.email || '').toLowerCase();
+        const text = document.createElement('span');
+        const name = document.createElement('strong');
+        name.textContent = item.first_name || item.email;
+        const email = document.createElement('small');
+        email.textContent = item.email;
+        text.append(name, email);
+        label.append(checkbox, text);
+        list.append(label);
+      }
+    } catch (error) {
+      leadStatus.textContent = error.message || 'Could not load marketing leads.';
+    }
+  }
+  audience.addEventListener('change', () => {
+    selectAudience();
+    if (audience.value === 'leads') void loadLeadOptions();
+  });
   async function load() {
     const notice = document.querySelector('.notice span');
     if (notice) notice.textContent = 'New journal stories are sent to reader accounts with a valid email by default. Readers can unsubscribe at any time from Account security or an email link.';
@@ -37,11 +83,21 @@
       } else $('newsletter-configuration').textContent = 'Email sender is not configured. Set the Resend key and a verified sender in Cloudflare.';
       submit.disabled = !data.configured;
       processButton.disabled = !data.configured;
+      await loadLeadOptions();
       try { const pending=JSON.parse(sessionStorage.getItem('obi-ism.pending-newsletter-request')||'null'); const match=(data.campaigns||[]).find(item=>item.id==='msg_'+pending?.id); if (match && Number(match.recipients)>0) { sessionStorage.removeItem('obi-ism.pending-newsletter-request'); status.textContent='Your previous message was queued; see Recent messages below.'; } } catch {}
       const table = $('newsletter-history'); table.replaceChildren();
       for (const item of data.campaigns || []) {
         const row = document.createElement('tr');
-        const values = [item.subject, item.kind === 'journal' ? 'Journal update' : item.audience === 'all' ? 'Subscribed readers' : 'One reader', item.created_at ? new Date(item.created_at).toLocaleString() : '', item.recipients || 0, item.sent || 0, item.pending || 0, item.attention || 0];
+        const audienceLabel = item.kind === 'journal'
+          ? 'Journal update'
+          : item.audience === 'all'
+            ? 'Subscribed readers'
+            : item.audience === 'leads'
+              ? 'Selected leads'
+              : item.audience === 'custom'
+                ? 'Custom addresses'
+                : 'One reader';
+        const values = [item.subject, audienceLabel, item.created_at ? new Date(item.created_at).toLocaleString() : '', item.recipients || 0, item.sent || 0, item.pending || 0, item.attention || 0];
         for (const value of values) { const cell=document.createElement('td'); cell.textContent=String(value); row.append(cell); }
         if (Number(item.failed || 0) > 0) {
           const retry=document.createElement('button'); retry.type='button'; retry.className='outline-button'; retry.textContent='Retry failed'; retry.addEventListener('click',async()=>{retry.disabled=true;try{const response=await window.OBI_API.fetch('/api/admin/newsletters',{method:'POST',credentials:'same-origin',headers:{'content-type':'application/json'},body:JSON.stringify({action:'retry_failed',campaignId:item.id})});const result=await response.json().catch(()=>({}));if(!response.ok)throw Error(result.error||'Retry failed.');status.textContent='Queued '+result.queued+' failed emails again.';await load()}catch(error){status.textContent=error.message||'Could not retry.'}finally{retry.disabled=false}});row.lastElementChild.append(' ',retry);
@@ -68,7 +124,17 @@
   form.addEventListener('submit', async event => {
     event.preventDefault();
     submit.disabled = true; status.textContent = 'Queuing your message...';
-    const body={audience:audience.value,email:recipient.value.trim(),subject:$('newsletter-subject').value.trim(),message:$('newsletter-message').value.trim(),requestId};
+    const mode = audience.value;
+    const selectedLeads = [...document.querySelectorAll('input[name="newsletter-lead"]:checked')].map(input => input.value);
+    const customEmails = $('newsletter-custom-emails').value.split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+    const body={
+      audience:mode,
+      email:mode === 'one' ? recipient.value.trim() : '',
+      emails:mode === 'leads' ? selectedLeads : mode === 'custom' ? customEmails : [],
+      subject:$('newsletter-subject').value.trim(),
+      message:$('newsletter-message').value.trim(),
+      requestId
+    };
     try {
       // Keep only a digest and request ID so reloading after an interrupted response cannot duplicate a send.
       const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({audience:body.audience,email:body.email,subject:body.subject,message:body.message})));

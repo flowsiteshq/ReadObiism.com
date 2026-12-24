@@ -1,4 +1,5 @@
 import { newsletterEmail } from './email-templates.js';
+import { ensureMarketingLeadSchema } from './marketing-leads.js';
 const origin = 'https://readobiism.com';
 const schemaReady = new WeakSet();
 const id = prefix => prefix + Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -68,6 +69,24 @@ async function queueRecipients(env, campaignId, onlyEmail, now, cutoff = now) {
   return env.OBI_DB.prepare(sql).bind(...args).run();
 }
 
+async function queueExplicitRecipients(env, campaignId, emails, now) {
+  let queued = 0;
+  for (const email of emails) {
+    const unsubscribed = await env.OBI_DB.prepare(
+      'SELECT email FROM newsletter_unsubscribes WHERE email=?'
+    ).bind(email).first();
+    const withdrawn = await env.OBI_DB.prepare(
+      'SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL'
+    ).bind(email).first();
+    if (unsubscribed || withdrawn) continue;
+    const result = await env.OBI_DB.prepare(
+      "INSERT OR IGNORE INTO newsletter_deliveries(id,campaign_id,email,unsubscribe_token,status,created_at,next_attempt_at) VALUES ('mail_'||lower(hex(randomblob(16))),?,?,lower(hex(randomblob(32))),'pending',?,?)"
+    ).bind(campaignId, email, now, now).run();
+    queued += Number(result?.meta?.changes || 0);
+  }
+  return queued;
+}
+
 async function backfillQueuedJournalRecipients(env, now) {
   const rows = await env.OBI_DB.prepare(
     "SELECT c.id,c.created_at FROM newsletter_campaigns c WHERE c.kind='journal' AND NOT EXISTS (SELECT 1 FROM newsletter_deliveries d WHERE d.campaign_id=c.id) ORDER BY c.created_at LIMIT 20",
@@ -118,24 +137,46 @@ export async function adminNewsletters(request, env, admin) {
     const retry=await db.prepare("UPDATE newsletter_deliveries SET status='pending',next_attempt_at=?,last_error=NULL,uncertain_at=NULL WHERE campaign_id=? AND status='failed'").bind(new Date().toISOString(),campaignId).run();
     return json({ok:true,queued:Number(retry?.meta?.changes||0)});
   }
-  const audience=body.audience==='one'?'one':body.audience==='all'?'all':'';
+  const audience=['one','all','leads','custom'].includes(body.audience) ? body.audience : '';
   const email=String(body.email||'').trim().toLowerCase();
+  const suppliedEmails=Array.isArray(body.emails) ? body.emails : [];
+  const explicitEmails=[...new Set(suppliedEmails.map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))];
   const subject=String(body.subject||'').trim(), message=String(body.message||'').trim();
-  if (!audience || (audience==='one'&&!validEmail(email)) || !subject || subject.length>160 || /[\r\n]/.test(subject) || !message || message.length>10000) return json({error:'Choose recipients and enter a valid subject and message.'},400);
+  if (explicitEmails.length>500 || explicitEmails.some(value=>!validEmail(value))) return json({error:'A maximum of 500 valid email addresses can be selected.'},400);
+  if (!audience || (audience==='one'&&!validEmail(email)) || ((audience==='leads'||audience==='custom')&&!explicitEmails.length) || !subject || subject.length>160 || /[\r\n]/.test(subject) || !message || message.length>10000) return json({error:'Choose recipients and enter a valid subject and message.'},400);
   if (!env.RESEND_API_KEY?.startsWith('re_') || !(env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)) return json({error:'Email sending is not configured. Set a verified sender and Resend key in the Worker.'},503);
   if (audience==='one') {
     const user=await db.prepare('SELECT id FROM obi_accounts WHERE lower(email)=?').bind(email).first();
     if (!user) return json({error:'No reader account was found for that email.'},404);
     if (await db.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(email).first()) return json({error:'This reader has unsubscribed from these emails.'},422);
     if (await db.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL').bind(email).first()) return json({error:'This reader has unsubscribed from these emails.'},422);
+  } else if (audience==='leads') {
+    await ensureMarketingLeadSchema(db);
+    const eligible=[];
+    for (const leadEmail of explicitEmails) {
+      const lead=await db.prepare(
+        'SELECT email FROM marketing_leads WHERE email=? AND marketing_consent=1 AND deleted_at IS NULL'
+      ).bind(leadEmail).first();
+      if (!lead) continue;
+      if (await db.prepare('SELECT email FROM newsletter_unsubscribes WHERE email=?').bind(leadEmail).first()) continue;
+      if (await db.prepare('SELECT email FROM newsletter_consents WHERE email=? AND withdrawn_at IS NOT NULL').bind(leadEmail).first()) continue;
+      eligible.push(leadEmail);
+    }
+    if (!eligible.length) return json({error:'No eligible marketing leads matched this selection.'},422);
+    explicitEmails.splice(0,explicitEmails.length,...eligible);
   }
   const requestId=String(body.requestId||'');
   if (!/^[a-f0-9]{32}$/.test(requestId)) return json({error:'Please refresh the page and try again.'},400);
-  const campaignId='msg_'+requestId, now=new Date().toISOString(), audienceKey=audience==='one'?'one:'+email:'all';
+  const campaignId='msg_'+requestId, now=new Date().toISOString();
+  const audienceKey=audience==='one'?'one:'+email:audience==='leads'?'leads':audience==='custom'?'custom':'all';
   await db.prepare("INSERT OR IGNORE INTO newsletter_campaigns(id,post_id,kind,audience,subject,message,link,created_at,created_by) VALUES (?,NULL,'message',?,?,?,'',?,?)").bind(campaignId,audienceKey,subject,message,now,admin.admin_email).run();
   const existing=await db.prepare('SELECT audience,subject,message,created_by,created_at FROM newsletter_campaigns WHERE id=?').bind(campaignId).first();
   if (!existing || existing.audience!==audienceKey || existing.subject!==subject || existing.message!==message || existing.created_by!==admin.admin_email) return json({error:'This request was already used for a different message. Please refresh.'},409);
-  await queueRecipients(env,campaignId,audience==='one'?email:'',now,existing.created_at);
+  if (audience==='leads'||audience==='custom') {
+    await queueExplicitRecipients(env,campaignId,explicitEmails,now);
+  } else {
+    await queueRecipients(env,campaignId,audience==='one'?email:'',now,existing.created_at);
+  }
   const count=await db.prepare('SELECT COUNT(*) AS n FROM newsletter_deliveries WHERE campaign_id=?').bind(campaignId).first();
   return json({ok:true,id:campaignId,queued:Number(count?.n||0),message:'Message queued for sending.'},201);
 }

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { adminBlog } from '../api/src/blog.js';
 import { adminNewsletters, newsletterUnsubscribe, newsletterPreferences, processNewsletterQueue } from '../api/src/newsletters.js';
+import { captureMarketingLead } from '../api/src/marketing-leads.js';
 import worker from '../dashboard-worker.js';
 function database(){const raw=new DatabaseSync(':memory:');return {raw,exec:async sql=>raw.exec(sql),prepare(sql){const q={args:[],bind(...args){q.args=args;return q},first:async()=>raw.prepare(sql).get(...q.args)||null,all:async()=>({results:raw.prepare(sql).all(...q.args)}),run:async()=>({meta:{changes:Number(raw.prepare(sql).run(...q.args).changes)}})};return q},batch:async statements=>{raw.exec('BEGIN');try{const result=[];for(const q of statements)result.push(await q.run());raw.exec('COMMIT');return result}catch(e){raw.exec('ROLLBACK');throw e}}}}
 const origin='https://readobiism.com',request=(path,options={})=>new Request(origin+path,options),post=(path,data)=>request(path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(data)}),admin={admin_email:'admin@example.test'};
@@ -27,6 +28,16 @@ test('manual messages are idempotent and restricted to reader emails',async()=>{
  assert.equal((await adminNewsletters(post('/api/admin/newsletters',{...body,message:'Different'}),env,admin)).status,409);
  assert.equal((await adminNewsletters(post('/api/admin/newsletters',{...body,requestId:'3'.repeat(32),email:'not-a-reader@example.test'}),env,admin)).status,404);
  const unauthorized=await worker.fetch(request('/api/admin/newsletters'),{...env,OBI_ADMIN_EMAIL:'admin@example.test',OBI_ADMIN_PASSWORD:'a'.repeat(32)});assert.equal(unauthorized.status,401);
+});
+test('manual messages support selected leads and comma-separated custom addresses',async()=>{
+ const {db,env}=setup();
+ const now='2026-12-24T09:00:00.000Z';
+ await captureMarketingLead(env,{email:'lead@example.test',name:'Lead',source:'facebook_lead_ad',lead_magnet:'seven_questions_success',marketing:true,consent_source:'facebook'});
+ const leads=await adminNewsletters(post('/api/admin/newsletters',{requestId:'c'.repeat(32),audience:'leads',emails:['lead@example.test','not-consented@example.test'],subject:'Lead update',message:'Hello lead'}),env,admin);
+ assert.equal(leads.status,201);assert.equal((await leads.json()).queued,1);
+ db.raw.prepare("INSERT OR REPLACE INTO newsletter_unsubscribes(email,unsubscribed_at) VALUES (?,?)").run('blocked@example.test',now);
+ const custom=await adminNewsletters(post('/api/admin/newsletters',{requestId:'d'.repeat(32),audience:'custom',emails:['random@example.test','second@example.test','blocked@example.test'],subject:'Custom update',message:'Hello'}),env,admin);
+ assert.equal(custom.status,201);assert.equal((await custom.json()).queued,2);
 });
 test('provider quota retries without duplication and uncertain sends stop after a day',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-01T09:00:00.000Z')});const {db,env}=setup();const body={requestId:'4'.repeat(32),audience:'one',email:'one@example.test',subject:'Hello',message:'Note'};
