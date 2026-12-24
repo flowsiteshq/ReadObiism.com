@@ -39,6 +39,44 @@
     return type.includes('json') ? response.json() : response.blob();
   };
   const post = (body) => request('/api/admin/leads',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+  const fileInput = $('#meta-lead-file'), importButton = $('#meta-lead-import'), importStatus = $('#meta-lead-preview');
+  let previewCsv = '';
+  function importFile(csv, commit) {
+    return request('/api/admin/leads/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ csv, commit }) });
+  }
+  function importSummary(result) {
+    return result.duplicates + ' duplicates skipped. ' + result.invalid + ' invalid rows skipped.' +
+      (result.skippedPhones ? ' Unusable phone numbers omitted: ' + result.skippedPhones + '.' : '');
+  }
+  fileInput.addEventListener('change', async () => {
+    previewCsv = ''; importButton.disabled = true;
+    const file = fileInput.files[0];
+    if (!file) { importStatus.textContent = ''; return; }
+    fileInput.disabled = true;
+    importStatus.textContent = 'Checking file…';
+    try {
+      if (file.size > 1048576) throw Error('Choose a file under 1 MB.');
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
+      const csv = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+      const result = await importFile(csv, false);
+      previewCsv = csv;
+      importStatus.textContent = result.total + ' rows checked. ' + result.count + ' new leads ready to import. ' + importSummary(result);
+      importButton.disabled = !result.count;
+    } catch (error) { importStatus.textContent = error.message; }
+    finally { fileInput.disabled = false; }
+  });
+  importButton.addEventListener('click', async () => {
+    if (!previewCsv || importButton.disabled) return;
+    importButton.disabled = fileInput.disabled = true;
+    try {
+      const result = await importFile(previewCsv, true);
+      importStatus.textContent = result.count + ' leads imported. ' + importSummary(result);
+      previewCsv = ''; fileInput.value = '';
+      await load();
+    } catch (error) { importStatus.textContent = error.message; importButton.disabled = !previewCsv; }
+    finally { fileInput.disabled = false; }
+  });
   function params() {
     const query = new URLSearchParams();
     const q = $('#lead-search').value.trim(); if (q) query.set('q',q);

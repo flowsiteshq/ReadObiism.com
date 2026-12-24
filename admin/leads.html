@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
   <title>Leads | OBI-ISM Admin</title>
   <link rel="stylesheet" href="/assets/css/custom/admin.css"><link rel="stylesheet" href="/assets/css/custom/analytics-admin-20261123.css"><link rel="stylesheet" href="/assets/css/custom/admin-subpages-20261123.css"><link rel="stylesheet" href="/assets/css/custom/admin-leads.css">
-  <script defer src="/assets/js/custom/obi-api.js"></script><script defer src="/assets/js/custom/admin-subpage-shell-20261123.js"></script><script defer src="/assets/js/custom/admin-leads.js?v=leads20261213"></script>
+  <script defer src="/assets/js/custom/obi-api.js"></script><script defer src="/assets/js/custom/admin-subpage-shell-20261123.js"></script><script defer src="/assets/js/custom/admin-leads.js?v=meta-import-20261224"></script>
 </head>
 <body class="analytics-admin admin-subpage auth-pending">
   <div id="auth-feedback" class="auth-feedback" role="alert" hidden><p>Could not connect to the administrator service.</p><button type="button" id="auth-retry">Try again</button></div>
@@ -34,6 +34,12 @@
       <main id="main" tabindex="-1">
         <div class="analytics-heading leads-heading"><div><p class="eyebrow">OBI-ISM ADMINISTRATION · MARKETING</p><h1>Leads</h1><p>Follow the journey from first contact to confirmed customer.</p></div><div class="leads-actions"><button class="outline-button" id="add-lead-open" type="button">+ Add Lead</button><button class="outline-button" id="create-segment-open" type="button">Create Segment</button><a class="outline-button" href="/admin/newsletters.html">Send Campaign</a><button class="outline-button" id="export-leads" type="button">Export CSV</button></div></div>
         <div class="leads-alerts" id="leads-alerts" aria-live="polite"></div>
+        <details class="panel"><summary>Import Meta leads</summary>
+          <p>Select the original CSV from Meta Ads Manager. Existing emails are skipped. Importing contacts does not subscribe them to email campaigns.</p>
+          <label>Meta CSV file <input id="meta-lead-file" type="file" accept=".csv,.tsv,.txt"></label>
+          <p id="meta-lead-preview" role="status"></p>
+          <button class="outline-button" id="meta-lead-import" type="button" disabled>Import new leads</button>
+        </details>
         <section class="leads-stats" aria-label="Lead summary">
           <article class="stat-card"><p>Total leads</p><strong id="stat-total">—</strong></article><article class="stat-card"><p>New this week</p><strong id="stat-new">—</strong></article><article class="stat-card"><p>Active prospects</p><strong id="stat-prospects">—</strong></article><article class="stat-card"><p>Customers</p><strong id="stat-customers">—</strong></article><article class="stat-card"><p>Conversion rate</p><strong id="stat-conversion">—</strong></article><article class="stat-card"><p>Lead value · confirmed</p><strong id="stat-revenue">—</strong></article>
         </section>

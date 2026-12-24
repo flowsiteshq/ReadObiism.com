@@ -4,6 +4,7 @@ import { adminReporting } from './reporting.js';
 import { adminNewsletters } from './newsletters.js';
 import { adminGuideLeads } from './guide-leads.js';
 import { adminMarketingLeads, adminMarketingLeadDetail } from './marketing-leads.js';
+import { importMetaLeads } from './meta-lead-import.js';
 import { adminBlog } from './blog.js';
 // Separate administrator sessions. Never accept reader tokens as admin credentials.
 import { hashDeviceToken, same } from './security.js';
@@ -111,6 +112,18 @@ export async function handleAdminAuth(request, env) {
     if (path === '/api/admin/newsletters') return adminNewsletters(request, env, sess);
     if (path === '/api/admin/guide-leads') return adminGuideLeads(request, env, sess);
     if (path === '/api/admin/leads') return adminMarketingLeads(request, env, sess);
+    if (path === '/api/admin/leads/import') {
+      if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405);
+      if (!sameOrigin(request) || !request.headers.get('content-type')?.startsWith('application/json')) return json({ error: 'Request not allowed.' }, 403);
+      const body = await request.json().catch(() => null);
+      if (typeof body?.csv !== 'string' || typeof body.commit !== 'boolean') return json({ error: 'Choose a Meta CSV file.' }, 400);
+      if (body.csv.length > 1048576) return json({ error: 'Choose a file under 1 MB.' }, 413);
+      try { return json(await importMetaLeads(env.OBI_DB, body.csv, body.commit)); }
+      catch (error) {
+        if (error instanceof SyntaxError || error instanceof RangeError) return json({ error: error.message }, 400);
+        return json({ error: 'Import could not finish. Please retry.' }, 500);
+      }
+    }
     if (path.startsWith('/api/admin/leads/')) {
       if (request.method !== 'GET') return json({ error: 'Method not allowed.' }, 405);
       return adminMarketingLeadDetail(request, env);

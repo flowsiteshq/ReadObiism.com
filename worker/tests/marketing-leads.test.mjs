@@ -11,6 +11,27 @@ function database() {
 const req=(path,init={})=>new Request('https://readobiism.com'+path,init);
 const post=(path,body,origin='https://readobiism.com')=>req(path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
 
+test('Meta file import previews, deduplicates, and preserves existing consent and status on repeat uploads', async () => {
+  const { importMetaLeads, parseMetaLeads } = await import('../api/src/meta-lead-import.js');
+  const db = database();
+  const csv = 'full_name,email,whatsapp_number,campaign_name,created_time\r\n"Reader, A",A@example.test,08012345678,"A ""quoted"" campaign",2026-12-23T21:04:37+01:00\r\nReader,a@example.test,,,\r\nOther,b@example.test,2.34805E+12,,\r\nMissing,,,,';
+  const preview = await importMetaLeads(db, csv, false);
+  assert.deepEqual(preview, { total: 4, count: 2, invalid: 1, duplicates: 1, skippedPhones: 1 });
+  assert.equal(db.raw.prepare('SELECT COUNT(*) n FROM marketing_leads').get().n, 0);
+  assert.equal((await importMetaLeads(db, csv, true)).count, 2);
+  const row = db.raw.prepare('SELECT * FROM marketing_leads WHERE email=?').get('a@example.test');
+  assert.equal(row.phone, '+2348012345678');
+  assert.equal(row.first_campaign, 'A "quoted" campaign');
+  assert.equal(row.captured_at, '2026-12-23T20:04:37.000Z');
+  assert.equal(row.marketing_consent, 0);
+  db.raw.prepare("UPDATE marketing_leads SET status='unsubscribed' WHERE email=?").run(row.email);
+  assert.equal((await importMetaLeads(db, csv, true)).count, 0);
+  assert.equal(db.raw.prepare('SELECT status FROM marketing_leads WHERE email=?').get(row.email).status, 'unsubscribed');
+  assert.equal(parseMetaLeads('\uFEFFemail\tplatform\na@example.test\tig').leads[0].platform, 'ig');
+  assert.throws(() => parseMetaLeads('first_name\nName'), /email column/);
+  assert.throws(() => parseMetaLeads('email,name\na@example.test,"oops'), /quotation/);
+});
+
 test('guide captures share one deduplicated lead, preserve first touch, and link anonymous activity',async t=>{
   const db=database(); const env={OBI_DB:db,OBI_ADMIN_EMAIL:'admin@example.test',OBI_ADMIN_PASSWORD:'a'.repeat(32)};
   const visitor='a'.repeat(32);
