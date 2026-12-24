@@ -25,13 +25,13 @@
     leadStatus.textContent = 'Loading marketing leads...';
     list.replaceChildren();
     try {
-      const response = await window.OBI_API.fetch('/api/admin/leads?purchase=no', { credentials: 'same-origin', cache: 'no-store' });
+      const response = await window.OBI_API.fetch('/api/admin/leads', { credentials: 'same-origin', cache: 'no-store' });
       if (response.status === 401) { location.replace('/admin/login.html'); return; }
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not load marketing leads.');
-      const eligible = (data.items || []).filter(item => Number(item.marketing_consent) === 1 && !item.unsubscribed && item.status !== 'unsubscribed');
+      const eligible = (data.items || []).filter(item => !item.unsubscribed && item.status !== 'unsubscribed');
       if (!eligible.length) {
-        leadStatus.textContent = 'No eligible marketing leads with recorded consent.';
+        leadStatus.textContent = 'No non-unsubscribed leads found.';
         return;
       }
       leadStatus.textContent = `${eligible.length} eligible lead${eligible.length === 1 ? '' : 's'} available.`;
