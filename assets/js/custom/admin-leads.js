@@ -4,23 +4,6 @@
   if (!tbody) return;
   const filters = ['#lead-search','#filter-source','#filter-status','#filter-date','#filter-purchase','#filter-campaign','#filter-from','#filter-to'];
   const state = { items: [], segments: [], debounce: 0, reporting: null };
-  let phoneByEmail = new Map();
-  const decoratePhones = () => {
-    document.querySelectorAll('#leads-table a[href^="mailto:"]').forEach(link => {
-      const email = decodeURIComponent(link.getAttribute('href').slice(7).split('?')[0]);
-      const phone = phoneByEmail.get(email.toLowerCase());
-      if (phone && !link.parentElement.querySelector('[data-lead-phone]')) {
-        const note = document.createElement('small'); note.dataset.leadPhone = '1'; note.textContent = phone; link.parentElement.append(note);
-      }
-    });
-    const detail = document.querySelector('#lead-detail-content');
-    const detailEmail = detail?.querySelector('a[href^="mailto:"]');
-    const detailPhone = detailEmail && phoneByEmail.get(decodeURIComponent(detailEmail.getAttribute('href').slice(7)).toLowerCase());
-    if (detailPhone && detail && !detail.querySelector('[data-detail-phone]')) {
-      const section = detail.querySelector('dl');
-      if (section) { const dt = document.createElement('dt'); dt.textContent = 'Phone'; dt.dataset.detailPhone = '1'; const dd = document.createElement('dd'); dd.textContent = detailPhone; section.append(dt, dd); }
-    }
-  };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
   const when = value => { if (!value) return '—'; const date = new Date(value); return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short'}).format(date); };
   const money = (minor, currency) => {
@@ -44,38 +27,80 @@
   function importFile(csv, commit) {
     return request('/api/admin/leads/import', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ csv, commit }) });
   }
-  function importSummary(result) {
-    return result.duplicates + ' duplicates skipped. ' + result.invalid + ' invalid rows skipped.' +
-      (result.skippedPhones ? ' Unusable phone numbers omitted: ' + result.skippedPhones + '.' : '');
+  const picker = $('#meta-picker'), review = $('#meta-review'), counts = $('#meta-counts');
+  const viewLeads = $('#meta-view-leads');
+  const quantity = (n, word) => n.toLocaleString() + ' ' + word + (n === 1 ? '' : 's');
+  function showStatus(message, state) {
+    review.hidden = false;
+    review.dataset.state = state;
+    importStatus.textContent = message;
   }
-  fileInput.addEventListener('change', async () => {
-    previewCsv = ''; importButton.disabled = true;
-    const file = fileInput.files[0];
-    if (!file) { importStatus.textContent = ''; return; }
+  function showCounts(result, complete) {
+    counts.hidden = false;
+    $('#meta-new-label').textContent = complete ? 'Leads added' : 'New leads';
+    $('#meta-new-count').textContent = result.count.toLocaleString();
+    $('#meta-duplicate-count').textContent = result.duplicates.toLocaleString();
+    $('#meta-invalid-count').textContent = result.invalid.toLocaleString();
+    const message = complete ? quantity(result.count, 'lead') + ' added to your list.' :
+      result.count ? quantity(result.total, 'row') + ' checked. Review your import below.' : 'File checked. No new leads to add.';
+    const phones = result.skippedPhones ? ' ' + quantity(result.skippedPhones, 'phone number') + ' omitted.' : '';
+    showStatus(message + phones, complete ? 'complete' : 'preview');
+  }
+  async function previewFile(files) {
+    if (!files.length || fileInput.disabled) return;
+    const file = files[0];
+    previewCsv = '';
+    importButton.disabled = importButton.hidden = counts.hidden = viewLeads.hidden = true;
+    picker.classList.add('has-file');
+    $('#meta-file-name').textContent = file.name;
+    $('#meta-browse').textContent = 'Change file';
     fileInput.disabled = true;
-    importStatus.textContent = 'Checking file…';
+    showStatus('Checking your file…', 'checking');
     try {
+      if (files.length !== 1) throw Error('Choose one export at a time.');
       if (file.size > 1048576) throw Error('Choose a file under 1 MB.');
       const bytes = new Uint8Array(await file.arrayBuffer());
       const encoding = bytes[0] === 255 && bytes[1] === 254 ? 'utf-16le' : bytes[0] === 254 && bytes[1] === 255 ? 'utf-16be' : 'utf-8';
       const csv = new TextDecoder(encoding, { fatal: true }).decode(bytes);
       const result = await importFile(csv, false);
       previewCsv = csv;
-      importStatus.textContent = result.total + ' rows checked. ' + result.count + ' new leads ready to import. ' + importSummary(result);
-      importButton.disabled = !result.count;
-    } catch (error) { importStatus.textContent = error.message; }
-    finally { fileInput.disabled = false; }
+      showCounts(result, false);
+      importButton.textContent = 'Import ' + quantity(result.count, 'lead');
+      importButton.disabled = importButton.hidden = !result.count;
+    } catch (error) { showStatus(error.message, 'error'); }
+    finally { fileInput.value = ''; fileInput.disabled = false; }
+  }
+  fileInput.addEventListener('change', () => previewFile(fileInput.files));
+  picker.addEventListener('dragover', event => {
+    event.preventDefault();
+    if (!fileInput.disabled) picker.classList.add('dragover');
+  });
+  picker.addEventListener('dragleave', () => picker.classList.remove('dragover'));
+  picker.addEventListener('drop', event => {
+    event.preventDefault();
+    picker.classList.remove('dragover');
+    previewFile(event.dataTransfer.files);
   });
   importButton.addEventListener('click', async () => {
     if (!previewCsv || importButton.disabled) return;
     importButton.disabled = fileInput.disabled = true;
+    showStatus('Adding leads…', 'importing');
     try {
       const result = await importFile(previewCsv, true);
-      importStatus.textContent = result.count + ' leads imported. ' + importSummary(result);
-      previewCsv = ''; fileInput.value = '';
+      showCounts(result, true);
+      previewCsv = '';
+      importButton.hidden = true;
+      viewLeads.hidden = false;
+      viewLeads.focus({preventScroll:true});
       await load();
-    } catch (error) { importStatus.textContent = error.message; importButton.disabled = !previewCsv; }
+    } catch (error) { showStatus(error.message, 'error'); importButton.disabled = false; }
     finally { fileInput.disabled = false; }
+  });
+  viewLeads.addEventListener('click', () => {
+    $('#leads-filters').reset();
+    $('#filter-status').dataset.intent = $('#filter-status').dataset.tag = '';
+    $('#custom-date-start').hidden = $('#custom-date-end').hidden = true;
+    load();
   });
   function params() {
     const query = new URLSearchParams();
@@ -91,12 +116,19 @@
     return query;
   }
   function renderItems(items) {
-    if (!items.length) { tbody.innerHTML='<tr><td colspan="10" class="empty-cell">No leads match these filters.</td></tr>'; return; }
+    if (!items.length) { tbody.innerHTML='<tr><td colspan="5" class="empty-cell">No leads match these filters.</td></tr>'; return; }
     tbody.innerHTML = items.map(row => {
       const purchased = row.purchased ? money(row.purchase_value_minor,row.purchase_currency) : 'No purchase';
       const status = row.status.replaceAll('_',' ');
-      const fullName = row.first_name || '—';
-      return `<tr><td><strong>${escape(fullName)}</strong><small>${Number(row.lead_score||0)} · ${escape(row.intent||'New')}</small></td><td><a href="mailto:${escape(row.email)}">${escape(row.email)}</a></td><td>${escape(row.source)}</td><td>${escape(row.campaign||'—')}</td><td>${escape(row.lead_magnet||'—')}</td><td><span class="lead-status status-${escape(row.status)}">${escape(status)}</span></td><td>${escape(when(row.captured_at))}</td><td>${escape(when(row.last_activity_at))}</td><td>${escape(purchased)}</td><td class="row-actions"><button type="button" data-action="view" data-email="${escape(row.email)}">View</button><a href="mailto:${escape(row.email)}" aria-label="Email ${escape(row.email)}">Email</a></td></tr>`;
+      return `<tr>
+        <td><strong>${escape(row.first_name || 'Unnamed contact')}</strong>
+          <a href="mailto:${escape(row.email)}">${escape(row.email)}</a>
+          ${row.phone ? `<small>${escape(row.phone)}</small>` : ''}</td>
+        <td>${escape(row.source)}${row.campaign ? `<small>${escape(row.campaign)}</small>` : ''}</td>
+        <td><span class="lead-status status-${escape(row.status)}">${escape(status)}</span><small>${escape(purchased)}</small></td>
+        <td>${escape(when(row.last_activity_at))}</td>
+        <td class="row-actions"><button type="button" data-action="view" data-email="${escape(row.email)}" aria-label="View profile for ${escape(row.first_name || row.email)}">View</button></td>
+      </tr>`;
     }).join('');
   }
   function renderSummary(data) {
@@ -128,8 +160,7 @@
       const query=params();
       const [data,reporting]=await Promise.all([request(`/api/admin/leads?${query}`),request('/api/admin/reporting').catch(()=>null)]);
       state.items=data.items||[]; state.segments=data.segments||[]; state.reporting=reporting;
-      phoneByEmail = new Map(state.items.filter(item => item.phone).map(item => [String(item.email).toLowerCase(), item.phone]));
-      renderSummary(data); renderItems(state.items); decoratePhones(); renderAbandoned();
+      renderSummary(data); renderItems(state.items); renderAbandoned();
       $('#result-count').textContent=`${Number(data.totalFiltered||0).toLocaleString()} lead${data.totalFiltered===1?'':'s'}${data.totalFiltered>state.items.length?' · showing latest 500':''}`;
       const today=new Date().toISOString().slice(0,10), todayLeads=state.items.filter(item=>String(item.captured_at||'').slice(0,10)===today).length;
       const starts=state.items.filter(item=>['checkout_started','checkout_abandoned'].includes(item.status)).length, abandoned=state.items.filter(item=>item.status==='checkout_abandoned').length, customers=state.items.filter(item=>item.purchased&&String(item.purchased_at||'').slice(0,10)===today).length;
@@ -141,7 +172,7 @@
         $('#funnel-engaged').textContent=state.items.filter(item=>item.status==='engaged').length.toLocaleString();
         $('#funnel-purchases').textContent=Number(state.items.filter(item=>item.purchased).length).toLocaleString();
       }
-    } catch(error) { tbody.innerHTML=`<tr><td colspan="10" class="empty-cell">${escape(error.message||'Could not load leads.')}</td></tr>`; $('#result-count').textContent='Leads could not be loaded.'; }
+    } catch(error) { tbody.innerHTML=`<tr><td colspan="5" class="empty-cell">${escape(error.message||'Could not load leads.')}</td></tr>`; $('#result-count').textContent='Leads could not be loaded.'; }
   }
   function showAction(title, html, submitLabel, onSubmit) {
     const dialog=$('#lead-action-dialog'), form=$('#lead-action-form'), status=$('#lead-action-status');
@@ -158,7 +189,7 @@
       const activity=[...(data.activity||[])].reverse().map(item=>`<li><time>${escape(when(item.created_at))}</time><strong>${escape(item.label)}</strong><small>${escape(Object.entries(item.details||{}).filter(([,v])=>v).map(([k,v])=>`${k.replaceAll('_',' ')}: ${v}`).join(' · '))}</small></li>`).join('')||'<li>No recorded activity yet.</li>';
       const notes=(data.notes||[]).map(note=>`<article class="lead-note"><p>${escape(note.note)}</p><small>${escape(note.created_by)} · ${escape(when(note.created_at))}</small></article>`).join('')||'<p>No internal notes.</p>';
       const tags=(data.tags||[]).map(tag=>`<button type="button" class="lead-tag" data-tag-remove="${escape(tag.tag)}">${escape(tag.tag)} ×</button>`).join('');
-      content.innerHTML=`<div class="detail-grid"><section><h3>Contact</h3><dl><dt>Name</dt><dd>${escape(lead.first_name||'—')}</dd><dt>Email</dt><dd><a href="mailto:${escape(lead.email)}">${escape(lead.email)}</a></dd><dt>Source</dt><dd>${escape(lead.source)}</dd><dt>Campaign</dt><dd>${escape(lead.campaign||'—')}</dd><dt>Lead magnet</dt><dd>${escape(lead.lead_magnet)}</dd><dt>Date captured</dt><dd>${escape(when(lead.captured_at))}</dd><dt>Consent</dt><dd>${data.consent?.marketing?'Marketing opted in':'Guide requested only / not opted in'}${data.consent?.consentedAt?` · ${escape(when(data.consent.consentedAt))}`:''}</dd></dl></section><section><h3>Customer status</h3><p class="customer-badge">${lead.purchased?'Customer':'Lead'}</p><p class="score-badge">Lead Score: ${Number(lead.lead_score||0)} · ${escape(lead.intent||'New')}</p><label class="detail-status">Status<select id="detail-status">${['new','nurturing','engaged','checkout_started','checkout_abandoned','purchased','unsubscribed'].map(value=>`<option value="${value}" ${lead.status===value?'selected':''}>${value.replaceAll('_',' ')}</option>`).join('')}</select></label><div class="detail-purchases">${purchases}</div></section></div><section class="detail-section"><h3>Nurture sequence</h3>${nurture}<p>Email follow-ups require recorded marketing consent. Confirmed purchasers are excluded by the existing email queue.</p></section><section class="detail-section"><h3>Attribution · first touch</h3><p>${escape(lead.first_source||'Other')} · ${escape(lead.first_medium||'—')} · ${escape(lead.first_campaign||'No campaign')}</p><p>Latest: ${escape(lead.latest_source||'Other')} · ${escape(lead.latest_campaign||'No campaign')} · Landing: ${escape(lead.first_landing_page||'—')}</p></section><section class="detail-section"><h3>Tags</h3><div class="lead-tags">${tags}<form id="detail-tag-form"><input name="tag" maxlength="40" placeholder="Add tag" required><button class="outline-button" type="submit">Add</button></form></div></section><section class="detail-section"><h3>Activity timeline</h3><ol class="lead-timeline">${activity}</ol></section><section class="detail-section"><h3>Internal notes</h3><div class="lead-notes">${notes}</div><form id="detail-note-form"><label for="detail-note">Private admin note</label><textarea id="detail-note" name="note" maxlength="2000" required placeholder="Add a private note…"></textarea><button class="outline-button" type="submit">Add note</button></form></section><section class="detail-actions"><a class="outline-button" href="/admin/newsletters.html?to=${encodeURIComponent(lead.email)}">Send email</a><button class="outline-button" type="button" id="detail-unsubscribe" ${lead.unsubscribed?'disabled':''}>Unsubscribe</button><button class="outline-button danger-button" type="button" id="detail-delete" ${lead.status!=='unsubscribed'?'disabled':''}>Delete where permitted</button></section>`;
+      content.innerHTML=`<div class="detail-grid"><section><h3>Contact</h3><dl><dt>Name</dt><dd>${escape(lead.first_name||'—')}</dd><dt>Email</dt><dd><a href="mailto:${escape(lead.email)}">${escape(lead.email)}</a></dd>${lead.phone ? `<dt>Phone</dt><dd>${escape(lead.phone)}</dd>` : ''}<dt>Source</dt><dd>${escape(lead.source)}</dd><dt>Campaign</dt><dd>${escape(lead.campaign||'—')}</dd><dt>Lead magnet</dt><dd>${escape(lead.lead_magnet)}</dd><dt>Date captured</dt><dd>${escape(when(lead.captured_at))}</dd><dt>Consent</dt><dd>${data.consent?.marketing?'Marketing opted in':'Guide requested only / not opted in'}${data.consent?.consentedAt?` · ${escape(when(data.consent.consentedAt))}`:''}</dd></dl></section><section><h3>Customer status</h3><p class="customer-badge">${lead.purchased?'Customer':'Lead'}</p><p class="score-badge">Lead Score: ${Number(lead.lead_score||0)} · ${escape(lead.intent||'New')}</p><label class="detail-status">Status<select id="detail-status">${['new','nurturing','engaged','checkout_started','checkout_abandoned','purchased','unsubscribed'].map(value=>`<option value="${value}" ${lead.status===value?'selected':''}>${value.replaceAll('_',' ')}</option>`).join('')}</select></label><div class="detail-purchases">${purchases}</div></section></div><section class="detail-section"><h3>Nurture sequence</h3>${nurture}<p>Email follow-ups require recorded marketing consent. Confirmed purchasers are excluded by the existing email queue.</p></section><section class="detail-section"><h3>Attribution · first touch</h3><p>${escape(lead.first_source||'Other')} · ${escape(lead.first_medium||'—')} · ${escape(lead.first_campaign||'No campaign')}</p><p>Latest: ${escape(lead.latest_source||'Other')} · ${escape(lead.latest_campaign||'No campaign')} · Landing: ${escape(lead.first_landing_page||'—')}</p></section><section class="detail-section"><h3>Tags</h3><div class="lead-tags">${tags}<form id="detail-tag-form"><input name="tag" maxlength="40" placeholder="Add tag" required><button class="outline-button" type="submit">Add</button></form></div></section><section class="detail-section"><h3>Activity timeline</h3><ol class="lead-timeline">${activity}</ol></section><section class="detail-section"><h3>Internal notes</h3><div class="lead-notes">${notes}</div><form id="detail-note-form"><label for="detail-note">Private admin note</label><textarea id="detail-note" name="note" maxlength="2000" required placeholder="Add a private note…"></textarea><button class="outline-button" type="submit">Add note</button></form></section><section class="detail-actions"><a class="outline-button" href="/admin/newsletters.html?to=${encodeURIComponent(lead.email)}">Send email</a><button class="outline-button" type="button" id="detail-unsubscribe" ${lead.unsubscribed?'disabled':''}>Unsubscribe</button><button class="outline-button danger-button" type="button" id="detail-delete" ${lead.status!=='unsubscribed'?'disabled':''}>Delete where permitted</button></section>`;
       $('#detail-status',content).addEventListener('change',async event=>{try{await post({action:'status',email,status:event.target.value});await load();}catch(error){alert(error.message);}});
       $('#detail-tag-form',content).addEventListener('submit',async event=>{event.preventDefault();const tag=new FormData(event.currentTarget).get('tag');try{await post({action:'tag',email,tag});openDetail(email);}catch(error){alert(error.message);}});
       content.querySelectorAll('[data-tag-remove]').forEach(button=>button.addEventListener('click',async()=>{await post({action:'tag',email,tag:button.dataset.tagRemove,remove:true});openDetail(email);}));
@@ -176,6 +207,5 @@
   $('#create-segment-open').addEventListener('click',()=>showAction('Create saved segment','<label>Segment name<input name="name" maxlength="80" required></label><label>Status<select name="status"><option value="">Any status</option><option value="new">New</option><option value="engaged">Engaged</option><option value="checkout_abandoned">Checkout Abandoned</option><option value="purchased">Purchased</option></select></label><label>Source<select name="source"><option value="">Any source</option><option value="website_popup">Website Popup</option><option value="facebook_lead_ad">Facebook Lead Ad</option></select></label><label>Intent<select name="intent"><option value="">Any score</option><option value="high_intent">High intent</option></select></label><label>Tag<input name="tag" maxlength="40" placeholder="gift, bulk, diaspora…"></label>','Save segment',data=>post({action:'segment',name:data.get('name'),filters:{status:data.get('status'),source:data.get('source'),intent:data.get('intent'),tag:data.get('tag')}})));
   document.querySelectorAll('[data-dialog-close]').forEach(button=>button.addEventListener('click',()=>button.closest('dialog').close()));
   for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',event=>{if(event.target===dialog)dialog.close();});
-  new MutationObserver(decoratePhones).observe(document.body,{childList:true,subtree:true});
   load();
 })();
