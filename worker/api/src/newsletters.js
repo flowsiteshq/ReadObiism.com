@@ -8,6 +8,34 @@ const validEmail = value => /^\S+@\S+\.\S+$/.test(value) && !/@phone\.obiism\.lo
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type':'application/json; charset=utf-8', 'cache-control':'no-store' } });
 const newsletterNotice = 'OBI-ISM reader updates are enabled by default. I can unsubscribe at any time.';
 
+function sanitizeNewsletterHtml(input) {
+  let html = String(input || '');
+  if (!/<(?:p|br|strong|b|em|i|u|s|h2|h3|blockquote|ul|ol|li|a|div)\b/i.test(html)) {
+    return String(html).replace(/\r\n/g, '\n').replace(/\r/g, '\n').slice(0, 10000);
+  }
+  html = html.replace(/<!--[\s\S]*?-->/g, '');
+  html = html.replace(/<(script|style|iframe|object|embed)[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+  const allowed = new Set(['p','br','strong','b','em','i','u','s','h2','h3','blockquote','ul','ol','li','a','div']);
+  const escapeText = value => value.replace(/[&<>]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[char]);
+  html = html.replace(/<\/?([a-z0-9]+)([^>]*)>/gi, (full, name, attributes) => {
+    const tag = String(name).toLowerCase();
+    if (!allowed.has(tag)) return '';
+    if (/^br$/i.test(tag)) return '<br>';
+    if (full.startsWith('</')) return `</${tag}>`;
+    if (tag === 'a') {
+      const match = String(attributes).match(/href\s*=\s*(["'])(.*?)\1/i);
+      const href = match ? match[2].trim() : '';
+      if (!/^https?:\/\//i.test(href) && !/^mailto:/i.test(href)) return '<span>';
+      return `<a href="${escapeText(href)}" rel="noopener">`;
+    }
+    return `<${tag}>`;
+  });
+  html = html.replace(/<(?!\/?(?:p|br|strong|b|em|i|u|s|h2|h3|blockquote|ul|ol|li|a|div|span)(?:\s[^>]*)?>)[^>]*>/gi, '');
+  html = html.replace(/<span>/gi, '').replace(/<\/span>/gi, '');
+  html = html.replace(/(^|>)([^<]+)(?=<|$)/g, (full, prefix, text) => prefix + escapeText(text));
+  return html.trim().slice(0, 10000);
+}
+
 export async function ensureNewsletterSchema(env) {
   if (schemaReady.has(env.OBI_DB)) return;
   for (const sql of [
@@ -147,7 +175,7 @@ export async function adminNewsletters(request, env, admin) {
   const email=String(body.email||'').trim().toLowerCase();
   const suppliedEmails=Array.isArray(body.emails) ? body.emails : [];
   const explicitEmails=[...new Set(suppliedEmails.map(value=>String(value||'').trim().toLowerCase()).filter(Boolean))];
-  const subject=String(body.subject||'').trim(), message=String(body.message||'').trim();
+  const subject=String(body.subject||'').trim(), message=sanitizeNewsletterHtml(body.message);
   if (explicitEmails.length>500 || explicitEmails.some(value=>!validEmail(value))) return json({error:'A maximum of 500 valid email addresses can be selected.'},400);
   if (!audience || (audience==='one'&&!validEmail(email)) || ((audience==='leads'||audience==='custom')&&!explicitEmails.length) || !subject || subject.length>160 || /[\r\n]/.test(subject) || !message || message.length>10000) return json({error:'Choose recipients and enter a valid subject and message.'},400);
   if (!env.RESEND_API_KEY?.startsWith('re_') || !(env.NEWSLETTER_FROM_EMAIL || env.ACCOUNT_FROM_EMAIL || env.GIFT_FROM_EMAIL)) return json({error:'Email sending is not configured. Set a verified sender and Resend key in the Worker.'},503);

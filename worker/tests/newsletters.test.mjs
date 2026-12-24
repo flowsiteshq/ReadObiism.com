@@ -41,6 +41,17 @@ test('manual messages support selected leads and comma-separated custom addresse
  const custom=await adminNewsletters(post('/api/admin/newsletters',{requestId:'d'.repeat(32),audience:'custom',emails:['random@example.test','second@example.test','blocked@example.test','guide-unsub@example.test'],subject:'Custom update',message:'Hello'}),env,admin);
  assert.equal(custom.status,201);assert.equal((await custom.json()).queued,2);
 });
+test('manual messages preserve approved rich HTML and strip unsafe markup',async()=>{
+  const {db,env}=setup();
+  const body={requestId:'e'.repeat(32),audience:'one',email:'one@example.test',subject:'Rich update',message:'<h2>Welcome</h2><p>Hello <strong>reader</strong>.</p><script>alert(1)</script><a href="javascript:alert(1)">bad link</a><a href="https://readobiism.com">Good link</a>'};
+  const result=await adminNewsletters(post('/api/admin/newsletters',body),env,admin);
+  assert.equal(result.status,201);
+  const campaign=db.raw.prepare('SELECT message FROM newsletter_campaigns WHERE id=?').get('msg_'+body.requestId);
+  assert.match(campaign.message,/^<h2>Welcome<\/h2>/);
+  assert.match(campaign.message,/Hello <strong>reader<\/strong>/);
+  assert.doesNotMatch(campaign.message,/script|javascript:/i);
+  assert.match(campaign.message,/https:\/\/readobiism\.com/);
+});
 test('provider quota retries without duplication and uncertain sends stop after a day',async t=>{
  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-01T09:00:00.000Z')});const {db,env}=setup();const body={requestId:'4'.repeat(32),audience:'one',email:'one@example.test',subject:'Hello',message:'Note'};
  await adminNewsletters(post('/api/admin/newsletters',body),env,admin);const old=globalThis.fetch;let calls=0;globalThis.fetch=async()=>{calls++;return Response.json({error:'limit'},{status:429})};

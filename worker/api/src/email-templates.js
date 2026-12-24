@@ -429,7 +429,10 @@ export function deviceMovedEmail({ deviceLabel, link }) {
 }
 
 export function newsletterEmail({ subject, message, link, unsubscribe }) {
-  const safeMessage = escapeHtml(message).replace(/\r?\n/g, '<br>');
+  const hasRichHtml = /<(?:p|br|strong|b|em|i|u|s|h2|h3|blockquote|ul|ol|li|a|div)\b/i.test(String(message));
+  const safeMessage = hasRichHtml
+    ? String(message)
+    : escapeHtml(message).replace(/\r?\n/g, '<br>');
   const safeUnsubscribe = escapeHtml(unsubscribe);
   const html = emailShell({
     subject,
@@ -444,6 +447,7 @@ export function newsletterEmail({ subject, message, link, unsubscribe }) {
     footerHtml: `<p style="margin:12px 0 0;font-family:'Helvetica Neue',Helvetica,Arial,sans-serif;font-size:12px;line-height:1.6;"><a href="${safeUnsubscribe}" style="color:#8b6a1c;text-decoration:underline;">Unsubscribe from journal and newsletter emails</a></p>`,
     footerNote: 'You are receiving this email as an OBI-ISM reader.',
   });
-  const text = [subject, '', message, ...(link ? ['', 'Read the story: ' + link] : []), '', 'Unsubscribe from journal and newsletter emails: ' + unsubscribe].join('\n');
+  const plainMessage = String(message).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(?:p|div|h2|h3|blockquote|li)>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/gi,' ').replace(/&amp;/gi,'&').replace(/&lt;/gi,'<').replace(/&gt;/gi,'>').replace(/&quot;/gi,'"').replace(/&#39;/gi,"'");
+  const text = [subject, '', plainMessage, ...(link ? ['', 'Read the story: ' + link] : []), '', 'Unsubscribe from journal and newsletter emails: ' + unsubscribe].join('\n');
   return { subject, text, html };
 }

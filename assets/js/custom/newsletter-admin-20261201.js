@@ -11,6 +11,57 @@
   refresh.insertAdjacentElement('afterend', processButton);
   const makeId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   let requestId = makeId();
+  const messageEditor = $('newsletter-message');
+  function sanitizeEditorHtml(html) {
+    const template = document.createElement('template');
+    template.innerHTML = String(html || '');
+    const allowed = new Set(['P','BR','STRONG','B','EM','I','U','S','H2','H3','BLOCKQUOTE','UL','OL','LI','A','DIV']);
+    for (const element of [...template.content.querySelectorAll('*')]) {
+      if (!allowed.has(element.tagName)) {
+        if (element.tagName === 'SCRIPT' || element.tagName === 'STYLE' || element.tagName === 'IFRAME' || element.tagName === 'OBJECT') element.remove();
+        else element.replaceWith(...element.childNodes);
+        continue;
+      }
+      for (const attribute of [...element.attributes]) {
+        if (element.tagName !== 'A' || attribute.name !== 'href') element.removeAttribute(attribute.name);
+      }
+      if (element.tagName === 'A') {
+        const href = element.getAttribute('href') || '';
+        if (!/^https?:\/\//i.test(href) && !/^mailto:/i.test(href)) element.replaceWith(...element.childNodes);
+        else element.setAttribute('rel', 'noopener');
+      }
+    }
+    return template.innerHTML.trim();
+  }
+  function editorText() {
+    return messageEditor.innerText.replace(/\u00a0/g, ' ').trim();
+  }
+  function setupRichEditor() {
+    document.querySelectorAll('[data-editor-command]').forEach(button => {
+      button.addEventListener('mousedown', event => event.preventDefault());
+      button.addEventListener('click', () => {
+        messageEditor.focus();
+        const command = button.dataset.editorCommand;
+        let value = button.dataset.editorValue || null;
+        if (command === 'createLink') {
+          const selected = window.getSelection()?.toString().trim();
+          if (!selected) { status.textContent = 'Select text first, then add a link.'; return; }
+          value = window.prompt('Link URL (https://...)');
+          if (!value) return;
+          if (!/^https?:\/\//i.test(value) && !/^mailto:/i.test(value)) value = 'https://' + value;
+        }
+        document.execCommand(command, false, value);
+      });
+    });
+    messageEditor.addEventListener('paste', event => {
+      event.preventDefault();
+      const html = event.clipboardData?.getData('text/html') || '';
+      const text = event.clipboardData?.getData('text/plain') || '';
+      const clean = sanitizeEditorHtml(html || text.replace(/[&<>]/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;' }[char])).replace(/\r?\n/g, '<br>'));
+      document.execCommand('insertHTML', false, clean);
+    });
+  }
+  setupRichEditor();
   function selectAudience() {
     const mode = audience.value;
     $('newsletter-recipient-field').hidden = mode !== 'one';
@@ -127,17 +178,24 @@
     const mode = audience.value;
     const selectedLeads = [...document.querySelectorAll('input[name="newsletter-lead"]:checked')].map(input => input.value);
     const customEmails = $('newsletter-custom-emails').value.split(',').map(email => email.trim().toLowerCase()).filter(Boolean);
+    const richMessage = sanitizeEditorHtml(messageEditor.innerHTML);
+    if (!editorText()) {
+      submit.disabled = false;
+      status.textContent = 'Enter a message before queueing.';
+      messageEditor.focus();
+      return;
+    }
     const body={
       audience:mode,
       email:mode === 'one' ? recipient.value.trim() : '',
       emails:mode === 'leads' ? selectedLeads : mode === 'custom' ? customEmails : [],
       subject:$('newsletter-subject').value.trim(),
-      message:$('newsletter-message').value.trim(),
+      message:richMessage,
       requestId
     };
     try {
       // Keep only a digest and request ID so reloading after an interrupted response cannot duplicate a send.
-      const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({audience:body.audience,email:body.email,subject:body.subject,message:body.message})));
+      const digestBytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({audience:body.audience,email:body.email,emails:body.emails,subject:body.subject,message:body.message})));
       const digest=Array.from(new Uint8Array(digestBytes),b=>b.toString(16).padStart(2,'0')).join('');
       const key='obi-ism.pending-newsletter-request';
       let pending=null; try { pending=JSON.parse(sessionStorage.getItem(key)||'null'); } catch {}
@@ -149,7 +207,7 @@
       if(!response.ok) { if ([400,403,404,422,503].includes(response.status)) sessionStorage.removeItem('obi-ism.pending-newsletter-request'); throw new Error(data.error || 'Could not queue the message.'); }
       sessionStorage.removeItem('obi-ism.pending-newsletter-request');
       status.textContent = data.queued ? 'Queued for '+data.queued+' reader'+(data.queued===1?'':'s')+'.' : 'No eligible readers matched this message.';
-      form.reset(); selectAudience(); requestId=makeId(); await load();
+      form.reset(); messageEditor.replaceChildren(); selectAudience(); requestId=makeId(); await load();
     } catch(error) { status.textContent=error.message || 'Could not queue the message. Please retry.'; }
     finally { submit.disabled=false; }
   });
