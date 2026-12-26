@@ -1,3 +1,4 @@
+import { paragraphRecording } from "./api/src/narration.js";
 import { publicTestimonials } from './api/src/testimonials.js';
 import { adConfig } from './api/src/ad-config.js';
 import { newsletterUnsubscribe, processNewsletterQueue, newsletterPreferences } from './api/src/newsletters.js';
@@ -54,7 +55,6 @@ const READ_ALONG_SKU = "obi_ism_read_along_annual";
 const READ_ALONG_PRICE = 1495;
 const READ_ALONG_NGN_PRICE = 999500;
 const READ_ALONG_AUTO_RENEW = true;
-const NARRATOR_VOICE_ID = "F18yf5BixLZCvKiiW0yJ"; // Steven — West African Narrator
 // Transfers are free for the configured period following purchase.
 
 /**
@@ -103,7 +103,7 @@ const RATE_LIMITS = {
   "bulk-order-account": { limit: 15, windowSeconds: 3600 },
   "bulk-short-ip": { limit: 10, windowSeconds: 3600 },
   "bulk-short-account": { limit: 5, windowSeconds: 3600 },
-  "narration-device": { limit: 60, windowSeconds: 3600 },
+  "narration-device": { limit: 60, windowSeconds: 300 },
 };
 
 let limitCallCount = 0;
@@ -111,6 +111,7 @@ let limitCallCount = 0;
 const schema = `
 CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, event_type TEXT NOT NULL, status TEXT NOT NULL, received_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS purchases (checkout_session_id TEXT PRIMARY KEY, payment_intent_id TEXT, purchaser_email TEXT, reader_name TEXT, amount_cents INTEGER NOT NULL, currency TEXT NOT NULL, product_sku TEXT NOT NULL, status TEXT NOT NULL, granted_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS narration_leases (recording_key TEXT PRIMARY KEY, until_ms INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS read_along_subscriptions (subscription_id TEXT PRIMARY KEY, checkout_session_id TEXT UNIQUE NOT NULL, customer_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS reader_devices (checkout_session_id TEXT PRIMARY KEY, device_hash TEXT NOT NULL, claimed_at TEXT NOT NULL, metadata_json TEXT);
 CREATE TABLE IF NOT EXISTS device_transfer_challenges (id TEXT PRIMARY KEY, account_id TEXT NOT NULL, checkout_session_id TEXT NOT NULL, old_device_hash TEXT NOT NULL, new_device_hash TEXT NOT NULL, code_hash TEXT NOT NULL, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, consumed_at TEXT);
@@ -3604,28 +3605,47 @@ async function redeemGift(request, env) {
 }
 
 async function narration(request, env) {
-  const body = await request.json().catch(() => ({}));
-  const sessionId = body.session_id, deviceToken = body.device_token;
-  const sectionId = typeof body.section_id === "string" ? body.section_id : "";
-  const index = body.paragraph_index;
-  if (!validSessionId(sessionId) || !validDeviceToken(deviceToken) || !sectionId || !Number.isInteger(index) || index < 0)
-    return reply({error:"Invalid narration request"},request,{status:400});
-  const purchase = await activePurchase(env,sessionId);
-  if (purchase?.product_sku !== READ_ALONG_SKU) return reply({error:"Active Premium Package membership required"},request,{status:403});
-  const authorization = await authorizeReaderDevice(request,env,sessionId,deviceToken);
-  if (!authorization) return reply({error:"Reader is not authorized on this device"},request,{status:403});
-  const section = await env.OBI_DB.prepare("SELECT paragraphs_json FROM book_sections WHERE section_id=?").bind(sectionId).first();
+  const body = await request.json().catch(() => null);
+  const { session_id: sessionId, device_token: deviceToken, section_id: sectionId, paragraph_index: index } = body || {};
+  if (!validSessionId(sessionId) || !validDeviceToken(deviceToken) || typeof sectionId !== "string" ||
+      !sectionId || !Number.isSafeInteger(index) || index < 0) {
+    return reply({ error: "Invalid narration request" }, request, { status: 400 });
+  }
+  const purchase = await activePurchase(env, sessionId);
+  if (purchase?.product_sku !== READ_ALONG_SKU) {
+    return reply({ error: "Active Premium Package membership required" }, request, { status: 403 });
+  }
+  const authorization = await authorizeReaderDevice(request, env, sessionId, deviceToken);
+  if (!authorization) return reply({ error: "Reader is not authorized on this device" }, request, { status: 403 });
+  const limited = await enforceLimit(request, env, "narration", "narration-device", deviceToken);
+  if (limited) return limited;
+
+  const section = await env.OBI_DB.prepare("SELECT paragraphs_json FROM book_sections WHERE section_id=?")
+    .bind(sectionId).first();
   const text = section ? JSON.parse(section.paragraphs_json)[index] : "";
-  if (typeof text !== "string" || !text.trim() || text.length > 8000) return reply({error:"Paragraph unavailable"},request,{status:404});
-  const limited=await enforceLimit(request,env,"narration","narration-device",deviceToken);
-  if(limited)return limited;
-  if (!env.ELEVENLABS_API_KEY?.startsWith("sk_")) return reply({error:"Cloud narration unavailable; use device voice."},request,{status:503});
-  const response = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${NARRATOR_VOICE_ID}`,{
-    method:"POST",headers:{"xi-api-key":env.ELEVENLABS_API_KEY,"content-type":"application/json",accept:"audio/mpeg"},
-    body:JSON.stringify({text,model_id:"eleven_multilingual_v2",voice_settings:{stability:.58,similarity_boost:.8,style:.2,use_speaker_boost:true}})
-  }).catch(()=>null);
-  if (!response?.ok) return reply({error:"Cloud narration temporarily unavailable"},request,{status:503});
-  return new Response(response.body,{headers:{...cors(request),"content-type":"audio/mpeg","cache-control":"private, no-store"}});
+  if (typeof text !== "string" || !text.trim() || text.length > 8000) {
+    return reply({ error: "Paragraph unavailable" }, request, { status: 404 });
+  }
+  const recording = await paragraphRecording(env, text).catch(() => {
+    console.warn("Read Along recording unavailable");
+    return null;
+  });
+  if (!recording) {
+    return reply({ error: "Narrator unavailable. Device voice can be used for this paragraph." }, request, {
+      status: 503,
+      headers: env.OBI_NARRATION && env.ELEVENLABS_API_KEY ? { "X-Narration-Cache": "enabled" } : {},
+    });
+  }
+  return new Response(recording.audio, {
+    headers: {
+      ...cors(request),
+      "content-type": "audio/mpeg",
+      "cache-control": "private, no-store",
+      "x-content-type-options": "nosniff",
+      "X-Narrator-Name": recording.name,
+      "access-control-expose-headers": "X-Narrator-Name",
+    },
+  });
 }
 
 function sectionMetadata(section) {

@@ -7,3 +7,19 @@
 .read-along-controls label{display:flex;gap:7px;align-items:center;font:600 12px system-ui,sans-serif;margin-left:auto}
 .reading p.read-along-active{background:#f2daa1;color:#192a1d;box-shadow:0 0 0 5px #f2daa1;border-radius:2px}
 @media(max-width:520px){.read-along-controls label{margin-left:0}.read-along-player{padding:12px}}
+.read-along-controls button{min-width:44px;min-height:44px}
+.read-along-controls button svg{display:block;margin:auto}
+.read-along-controls button:disabled{opacity:.5;cursor:default}
+.read-along-controls :focus-visible{outline:3px solid #18603e;outline-offset:2px}
+.read-along-status{overflow-wrap:anywhere}
+.reading p.read-along-active{scroll-margin-top:calc(var(--reader-header-height,76px) + 12px)}
+@media(min-height:620px){
+  .read-along-player.is-active{position:sticky;top:var(--reader-header-height,76px);z-index:2;box-shadow:0 5px 14px #10130f14}
+  .reading p.read-along-active{scroll-margin-top:calc(var(--reader-header-height,76px) + var(--player-height,170px) + 12px)}
+}
+@media(max-width:520px){
+  .read-along-title{gap:4px 10px}
+  .read-along-controls{gap:6px}
+  .read-along-controls .chapter-tool{letter-spacing:normal;font-size:12px;padding:8px}
+  .read-along-controls button,.read-along-controls select{padding:8px}
+}

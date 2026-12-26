@@ -16,3 +16,7 @@ crons = ["*/5 * * * *"]
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "OBI_NARRATION"
+id = "acf7981ce2ae4e6ab145a0530ae75348"
