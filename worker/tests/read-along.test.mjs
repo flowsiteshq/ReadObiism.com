@@ -78,6 +78,7 @@ test('Premium recordings use the server voice and manuscript, and stay gated whe
   assert.equal(response.headers.get('cache-control'), 'private, no-store');
   assert.equal(await response.text(), 'ID3fixture');
   assert.equal(calls[0].opts.headers['xi-api-key'], env.ELEVENLABS_API_KEY);
+  assert.equal(calls[0].opts.redirect, 'manual');
   assert.match(calls[0].url, /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/F18yf5BixLZCvKiiW0yJ\?/);
   assert.equal(JSON.parse(calls[0].opts.body).text, 'A sentence.');
   assert.equal(cache.size, 1);
@@ -123,6 +124,8 @@ test('Concurrent plays, provider failures and storage outages do not cause dupli
   assert.equal(unavailable.status, 503);
   assert.doesNotMatch(await unavailable.text(), /private provider error/);
   assert.equal(unavailable.headers.get('x-narration-cache'), 'enabled');
+  globalThis.fetch = async () => Response.redirect('https://example.test/moved', 307);
+  assert.equal((await play()).status, 503);
   globalThis.fetch = async () => Response.json({error:'not audio'});
   assert.equal((await play()).status, 503);
   globalThis.fetch = async () => new Response('error', {headers: {'content-type':'audio/mpeg'}});

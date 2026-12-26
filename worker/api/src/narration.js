@@ -39,7 +39,9 @@ async function synthesize(apiKey, voiceId, body) {
       method: "POST",
       headers: { "xi-api-key": apiKey, "content-type": "application/json", accept: "audio/mpeg" },
       body,
-      redirect: "error",
+      // Workers only supports manual/follow. Reject redirects via response.ok
+      // below so the API key never follows a redirect to another host.
+      redirect: "manual",
       signal: AbortSignal.timeout(45000),
     },
   );
